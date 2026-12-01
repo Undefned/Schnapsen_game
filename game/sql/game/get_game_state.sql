@@ -7,37 +7,43 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, schnapsen, pg_temp AS $$
 DECLARE
-    user_login VARCHAR(30);
-    player_id INT;
-    current_round Rounds%ROWTYPE;
-    player_cards JSONB;
-    players_state JSONB;
-    current_trick JSONB;
-    last_completed_trick JSONB;
+    v_user_login VARCHAR(30);              -- логин игрока, полученный из токена
+    v_player_id INT;                        -- id игрока в этой партии
+    v_current_round Rounds%ROWTYPE;         -- последний (текущий) раунд игры
+    v_player_cards JSONB;                   -- карты на руках у игрока
+    v_players_state JSONB;                  -- список всех игроков партии с их очками и счётом
+    v_current_trick JSONB;                  -- незавершённая взятка (одна карта)
+    v_last_completed_trick JSONB;           -- последняя завершённая взятка (две и больше карт)
 BEGIN
-    user_login := check_token(p_access_token);
+    -- проверяем токен и получаем логин
+    v_user_login := check_token(p_access_token);
 
+    -- ищем игрока в этой партии
     SELECT id
-    INTO player_id
+    INTO v_player_id
     FROM Players
     WHERE game_id = p_game_id
-      AND login = user_login;
+      AND login = v_user_login;
 
+    -- берём последний раунд игры (с максимальным номером)
     SELECT *
-    INTO current_round
+    INTO v_current_round
     FROM Rounds
     WHERE game_id = p_game_id
     ORDER BY round_number DESC
     LIMIT 1;
 
-    IF user_login IS NULL THEN
+    -- если токен невалидный - 401
+    IF v_user_login IS NULL THEN
         RETURN jsonb_build_object('error', 401, 'message', 'Невалидный токен');
     END IF;
 
-    IF player_id IS NULL OR current_round.id IS NULL THEN
+    -- если игрок или раунд не найдены - 404
+    IF v_player_id IS NULL OR v_current_round.id IS NULL THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра или игрок не найдены');
     END IF;
 
+    -- собираем карты игрока в json-массив
     SELECT COALESCE(
         jsonb_agg(
             jsonb_build_object(
@@ -50,12 +56,13 @@ BEGIN
         ),
         '[]'::jsonb
     )
-    INTO player_cards
+    INTO v_player_cards
     FROM Cards_in_hand h
     JOIN Cards c ON c.id = h.card_id
     JOIN Ranks rk ON rk.rank = c.rank
-    WHERE h.player_id = player_id;
+    WHERE h.player_id = v_player_id;
 
+    -- собираем состояние всех игроков: счёт, число карт, сколько раундов выиграно
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
         'player_id', pl.id,
         'login', pl.login,
@@ -66,10 +73,10 @@ BEGIN
                        JOIN Rounds rr ON rr.id = rw.round_id
                        WHERE rr.game_id = p_game_id AND rw.player_id = pl.id)
     ) ORDER BY pl.seat_number), '[]'::jsonb)
-    INTO players_state
+    INTO v_players_state
     FROM Players pl WHERE pl.game_id = p_game_id;
 
-    -- A trick with fewer than two player_cards is shown as unfinished, not won.
+    -- текущая (незавершённая) взятка: в ней меньше двух карт
     SELECT jsonb_build_object(
         'trick_id', t.id,
         'cards', COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -78,11 +85,12 @@ BEGIN
         JOIN Cards c ON c.id = ct.card_id
         JOIN Ranks rk ON rk.rank = c.rank
         WHERE ct.trick_id = t.id), '[]'::jsonb)
-    ) INTO current_trick
-    FROM Tricks t WHERE t.round_id = current_round.id
+    ) INTO v_current_trick
+    FROM Tricks t WHERE t.round_id = v_current_round.id
       AND (SELECT count(*) FROM Cards_in_trick ct WHERE ct.trick_id = t.id) = 1
     ORDER BY t.id DESC LIMIT 1;
 
+    -- последняя завершённая взятка: в ней две или больше карт
     SELECT jsonb_build_object(
         'trick_id', t.id,
         'winner_player_id', t.winner_id,
@@ -92,25 +100,30 @@ BEGIN
         JOIN Cards c ON c.id = ct.card_id
         JOIN Ranks rk ON rk.rank = c.rank
         WHERE ct.trick_id = t.id)
-    ) INTO last_completed_trick
-    FROM Tricks t WHERE t.round_id = current_round.id
+    ) INTO v_last_completed_trick
+    FROM Tricks t WHERE t.round_id = v_current_round.id
       AND (SELECT count(*) FROM Cards_in_trick ct WHERE ct.trick_id = t.id) >= 2
     ORDER BY t.id DESC LIMIT 1;
 
+    -- отдаём полное состояние игры клиенту
     RETURN jsonb_build_object(
         'game_id', p_game_id,
-        'round_id', current_round.id,
-        'round_number', current_round.round_number,
-        'trump_suit', current_round.trump_suit,
+        'round_id', v_current_round.id,
+        'round_number', v_current_round.round_number,
+        'trump_suit', v_current_round.trump_suit,
         'move_time_limit', (SELECT move_time_limit FROM Games WHERE id = p_game_id),
         'points_to_win', (SELECT points_to_win FROM Games WHERE id = p_game_id),
-        'my_player_id', player_id,
-        'my_cards', player_cards,
-        'my_score', (SELECT round_score FROM Players WHERE id = player_id),
-        'players', players_state,
-        'current_trick', current_trick,
-        'last_completed_trick', last_completed_trick,
-        'round_winner_player_id', (SELECT player_id FROM Round_winner WHERE round_id = current_round.id)
+        'my_player_id', v_player_id,
+        'my_cards', v_player_cards,
+        'my_score', (SELECT round_score FROM Players WHERE id = v_player_id),
+        'players', v_players_state,
+        'current_trick', v_current_trick,
+        'last_completed_trick', v_last_completed_trick,
+        'round_winner_player_id', (
+            SELECT round_winner.player_id
+            FROM Round_winner round_winner
+            WHERE round_winner.round_id = v_current_round.id
+        )
     );
 END
 $$;

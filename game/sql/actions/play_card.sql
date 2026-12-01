@@ -8,91 +8,374 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, schnapsen, pg_temp AS $$
 DECLARE
-    user_login VARCHAR(30);
-    player_id INT;
-    round_id INT;
-    trick_id INT;
-    card_count INT;
-    trick_points INT;
+    v_user_login VARCHAR(30);
+    v_player_id INT;
+    v_round_id INT;
+    v_trick_id INT;
+    v_first_player_id INT;
+    v_expected_player_id INT;
+    v_first_card_id INT;
+    v_second_card_id INT;
+    v_card_count INT;
+    v_trick_points INT;
+    v_winner_player_id INT;
+    v_marriage_suit VARCHAR(10);
+    v_marriage_player_id INT;
+    v_marriage_bonus INT;
+    v_is_marriage BOOLEAN := FALSE;
+    v_deck_empty BOOLEAN;
+    v_round_winner_id INT;
+    v_game_points INT;
+    v_points_to_win INT;
+    v_winner_draw_count INT;
+    v_loser_draw_count INT;
+    v_draw_index INT;
 BEGIN
-    user_login := check_token(p_access_token);
+    PERFORM 1
+    FROM Games
+    WHERE id = p_game_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('error', 404, 'message', 'Игра не найдена');
+    END IF;
+
+    v_user_login := check_token(p_access_token);
 
     SELECT id
-    INTO player_id
+    INTO v_player_id
     FROM Players
     WHERE game_id = p_game_id
-      AND login = user_login;
+      AND login = v_user_login;
 
     SELECT id
-    INTO round_id
+    INTO v_round_id
     FROM Rounds
     WHERE game_id = p_game_id
     ORDER BY round_number DESC
     LIMIT 1;
 
-    IF player_id IS NULL OR round_id IS NULL THEN
+    IF v_user_login IS NULL OR v_player_id IS NULL OR v_round_id IS NULL THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра или игрок не найдены');
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM Round_winner
+        WHERE round_id = v_round_id
+    ) THEN
+        RETURN jsonb_build_object('error', 409, 'message', 'Раунд уже завершён');
+    END IF;
+
+    SELECT trick.id, count(cards_in_trick.card_id), trick.winner_id
+    INTO v_trick_id, v_card_count, v_first_player_id
+    FROM Tricks trick
+    LEFT JOIN Cards_in_trick cards_in_trick
+        ON cards_in_trick.trick_id = trick.id
+    WHERE trick.round_id = v_round_id
+    GROUP BY trick.id, trick.winner_id
+    ORDER BY trick.id DESC
+    LIMIT 1;
+
+    IF v_trick_id IS NULL OR v_card_count >= 2 THEN
+        IF v_trick_id IS NOT NULL AND v_card_count = 2 THEN
+            SELECT declaration.player_id, declaration.point_declared
+            INTO v_marriage_player_id, v_marriage_bonus
+            FROM Schnapsen_declarations declaration
+            WHERE declaration.round_id = v_round_id;
+
+            v_is_marriage := v_marriage_player_id IS NOT NULL;
+
+            IF v_is_marriage THEN
+                SELECT card.suit
+                INTO v_marriage_suit
+                FROM Cards_in_trick trick_card
+                JOIN Cards card ON card.id = trick_card.card_id
+                WHERE trick_card.trick_id = v_trick_id
+                  AND card.rank = 'K';
+            END IF;
+        END IF;
+
+        IF NOT v_is_marriage THEN
+            v_trick_id := NULL;
+            v_card_count := 0;
+
+            IF v_first_player_id IS NULL THEN
+                SELECT id
+                INTO v_first_player_id
+                FROM Players
+                WHERE game_id = p_game_id
+                  AND seat_number = 1;
+            END IF;
+
+            INSERT INTO Tricks (round_id, winner_id)
+            VALUES (v_round_id, v_first_player_id)
+            RETURNING id INTO v_trick_id;
+        END IF;
+    END IF;
+
+    IF v_card_count = 0 THEN
+        v_expected_player_id := v_first_player_id;
+    ELSE
+        SELECT p2.id
+        INTO v_expected_player_id
+        FROM Players p1
+        JOIN Players p2
+            ON p2.game_id = p1.game_id
+           AND p2.id <> p1.id
+        WHERE p1.id = v_first_player_id;
+    END IF;
+
+    IF v_player_id <> v_expected_player_id THEN
+        RETURN jsonb_build_object('error', 409, 'message', 'Сейчас не ваш ход');
     END IF;
 
     IF NOT EXISTS (
         SELECT 1
-        FROM Cards_in_hand h
-        JOIN Cards c ON c.id = h.card_id
-        WHERE h.player_id = player_id
-          AND c.id = p_card_id
+        FROM Cards_in_hand card_in_hand
+        JOIN Cards card ON card.id = card_in_hand.card_id
+        WHERE card_in_hand.player_id = v_player_id
+          AND card.id = p_card_id
+          AND card.game_id = p_game_id
     ) THEN
         RETURN jsonb_build_object('error', 400, 'message', 'Этой карты нет на руке игрока');
     END IF;
 
-    SELECT trick_id.id, count(h.card_id)
-    INTO trick_id, card_count
-    FROM Tricks trick_id
-    LEFT JOIN Cards_in_trick h ON h.trick_id = trick_id.id
-    WHERE trick_id.round_id = round_id
-    GROUP BY trick_id.id
-    ORDER BY trick_id.id DESC
+    IF v_card_count = 0 THEN
+        SELECT card.id
+        INTO v_first_card_id
+        FROM Cards_in_hand card_in_hand
+        JOIN Cards card ON card.id = card_in_hand.card_id
+        WHERE card_in_hand.player_id = v_player_id
+          AND card.id = p_card_id;
+
+        INSERT INTO Moves (player_id)
+        VALUES (v_player_id);
+
+        INSERT INTO Cards_in_trick (card_id, trick_id)
+        VALUES (p_card_id, v_trick_id);
+
+        DELETE FROM Cards_in_hand
+        WHERE Cards_in_hand.player_id = v_player_id
+          AND Cards_in_hand.card_id = p_card_id;
+
+        RETURN jsonb_build_object(
+            'status', 'waiting_for_opponent',
+            'card_played', p_card_id
+        );
+    END IF;
+
+        SELECT trick_card.card_id
+        INTO v_first_card_id
+        FROM Cards_in_trick trick_card
+        WHERE trick_card.trick_id = v_trick_id
+        ORDER BY trick_card.card_id
     LIMIT 1;
 
-    IF trick_id IS NULL OR card_count >= 2 THEN
-        INSERT INTO Tricks (round_id, winner_id)
-        VALUES (round_id, player_id)
-        RETURNING id INTO trick_id;
-    END IF;
-
     INSERT INTO Moves (player_id)
-    VALUES (player_id);
+    VALUES (v_player_id);
 
     INSERT INTO Cards_in_trick (card_id, trick_id)
-    VALUES (p_card_id, trick_id);
+    VALUES (p_card_id, v_trick_id);
 
     DELETE FROM Cards_in_hand
-    WHERE player_id = player_id
-      AND card_id = p_card_id;
+    WHERE Cards_in_hand.player_id = v_player_id
+      AND Cards_in_hand.card_id = p_card_id;
 
-    SELECT count(*)
-    INTO card_count
-    FROM Cards_in_trick
-    WHERE trick_id = trick_id;
+    IF v_is_marriage THEN
+        SELECT card_id
+        INTO v_second_card_id
+        FROM Cards_in_trick
+        WHERE trick_id = v_trick_id
+          AND card_id <> v_first_card_id
+        ORDER BY card_id
+        LIMIT 1;
 
-    IF card_count = 1 THEN
-        RETURN jsonb_build_object('status', 'waiting_for_opponent', 'card_played', p_card_id);
+        SELECT CASE
+            WHEN response_card.suit = current_round.trump_suit
+                 AND v_marriage_suit <> current_round.trump_suit
+                THEN v_player_id
+            WHEN response_card.suit = current_round.trump_suit
+                 AND v_marriage_suit = current_round.trump_suit
+                 AND response_rank.points > 4
+                THEN v_player_id
+            WHEN response_card.suit = v_marriage_suit
+                 AND v_marriage_suit <> current_round.trump_suit
+                 AND response_rank.points > 4
+                THEN v_player_id
+            ELSE v_first_player_id
+        END
+        INTO v_winner_player_id
+        FROM Cards response_card
+        JOIN Ranks response_rank ON response_rank.rank = response_card.rank
+        CROSS JOIN Rounds current_round
+        WHERE response_card.id = p_card_id
+          AND current_round.id = v_round_id;
+    ELSE
+        SELECT card_id
+        INTO v_second_card_id
+        FROM Cards_in_trick
+        WHERE trick_id = v_trick_id
+          AND card_id <> v_first_card_id
+        LIMIT 1;
+
+        SELECT CASE
+            WHEN calculate_trick_winner(
+                v_first_card_id,
+                v_second_card_id,
+                current_round.trump_suit
+            ) = v_first_card_id THEN v_first_player_id
+            ELSE v_player_id
+        END
+        INTO v_winner_player_id
+        FROM Rounds current_round
+        WHERE current_round.id = v_round_id;
     END IF;
 
-    SELECT COALESCE(sum(rk.points), 0)
-    INTO trick_points
-    FROM Cards_in_trick h
-    JOIN Cards c ON c.id = h.card_id
-    JOIN Ranks rk ON rk.rank = c.rank
-    WHERE h.trick_id = trick_id;
+    SELECT COALESCE(sum(rank.points), 0)
+    INTO v_trick_points
+    FROM Cards_in_trick cards_in_trick
+    JOIN Cards card ON card.id = cards_in_trick.card_id
+    JOIN Ranks rank ON rank.rank = card.rank
+    WHERE cards_in_trick.trick_id = v_trick_id;
+
+    UPDATE Tricks
+    SET winner_id = v_winner_player_id
+    WHERE id = v_trick_id;
 
     UPDATE Players
-    SET round_score = round_score + trick_points
-    WHERE id = (SELECT winner_id FROM Tricks WHERE id = trick_id);
+    SET round_score = round_score + v_trick_points
+    WHERE id = v_winner_player_id;
+
+    IF v_is_marriage THEN
+        UPDATE Players
+        SET round_score = round_score + v_marriage_bonus
+        WHERE id = v_marriage_player_id;
+    END IF;
+
+    IF v_is_marriage THEN
+        UPDATE Rounds
+        SET trump_suit = v_marriage_suit
+        WHERE id = v_round_id;
+
+        DELETE FROM Schnapsen_declarations
+        WHERE round_id = v_round_id;
+    END IF;
+
+    v_deck_empty := NOT EXISTS (
+        SELECT 1
+        FROM Cards card
+        WHERE card.game_id = p_game_id
+          AND NOT EXISTS (
+              SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM Cards_in_trick trick_card WHERE trick_card.card_id = card.id
+          )
+    );
+
+    IF NOT v_deck_empty THEN
+        v_winner_draw_count := CASE
+            WHEN v_is_marriage AND v_winner_player_id = v_marriage_player_id THEN 2
+            ELSE 1
+        END;
+
+        FOR v_draw_index IN 1..v_winner_draw_count LOOP
+            INSERT INTO Cards_in_hand (player_id, card_id)
+            SELECT v_winner_player_id, card.id
+            FROM Cards card
+            WHERE card.game_id = p_game_id
+              AND NOT EXISTS (SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id)
+              AND NOT EXISTS (SELECT 1 FROM Cards_in_trick trick_card WHERE trick_card.card_id = card.id)
+            ORDER BY card.id
+            LIMIT 1;
+        END LOOP;
+
+        v_loser_draw_count := CASE
+            WHEN v_is_marriage AND v_winner_player_id <> v_marriage_player_id THEN 2
+            ELSE 1
+        END;
+
+        FOR v_draw_index IN 1..v_loser_draw_count LOOP
+            INSERT INTO Cards_in_hand (player_id, card_id)
+            SELECT CASE
+                WHEN v_winner_player_id = v_first_player_id THEN v_player_id
+                ELSE v_first_player_id
+            END, card.id
+            FROM Cards card
+            WHERE card.game_id = p_game_id
+              AND NOT EXISTS (SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id)
+              AND NOT EXISTS (SELECT 1 FROM Cards_in_trick trick_card WHERE trick_card.card_id = card.id)
+            ORDER BY card.id
+            LIMIT 1;
+        END LOOP;
+    END IF;
+
+    v_deck_empty := NOT EXISTS (
+        SELECT 1
+        FROM Cards card
+        WHERE card.game_id = p_game_id
+          AND NOT EXISTS (SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id)
+          AND NOT EXISTS (SELECT 1 FROM Cards_in_trick trick_card WHERE trick_card.card_id = card.id)
+    );
+
+    IF v_deck_empty AND EXISTS (
+        SELECT 1
+        FROM Players player
+        WHERE player.game_id = p_game_id
+          AND NOT EXISTS (
+              SELECT 1 FROM Cards_in_hand hand WHERE hand.player_id = player.id
+          )
+    ) THEN
+        SELECT CASE
+            WHEN p1.round_score >= p2.round_score THEN p1.id
+            ELSE p2.id
+        END
+        INTO v_round_winner_id
+        FROM Players p1
+        JOIN Players p2
+            ON p2.game_id = p1.game_id
+           AND p2.id <> p1.id
+        WHERE p1.game_id = p_game_id
+        ORDER BY p1.seat_number
+        LIMIT 1;
+
+        INSERT INTO Round_winner (round_id, player_id)
+        VALUES (v_round_id, v_round_winner_id)
+        ON CONFLICT (round_id) DO NOTHING;
+
+        SELECT count(*)
+        INTO v_game_points
+        FROM Round_winner winner
+        JOIN Rounds round_data ON round_data.id = winner.round_id
+        WHERE round_data.game_id = p_game_id
+          AND winner.player_id = v_round_winner_id;
+
+        SELECT points_to_win
+        INTO v_points_to_win
+        FROM Games
+        WHERE id = p_game_id;
+
+        IF v_game_points >= v_points_to_win THEN
+            RETURN jsonb_build_object(
+                'status', 'game_finished',
+                'winner_player_id', v_round_winner_id,
+                'game_points', v_game_points
+            );
+        END IF;
+
+        RETURN jsonb_build_object(
+            'status', 'round_finished',
+            'winner_player_id', v_round_winner_id,
+            'game_points', v_game_points,
+            'next_round', 'pending'
+        );
+    END IF;
 
     RETURN jsonb_build_object(
         'status', 'trick_completed',
-        'winner_player_id', (SELECT winner_id FROM Tricks WHERE id = trick_id),
-        'points', trick_points
+        'winner_player_id', v_winner_player_id,
+        'points', v_trick_points
     );
 END
 $$;

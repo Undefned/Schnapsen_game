@@ -1,260 +1,537 @@
-SET search_path TO schnapsen;
+BEGIN;
+SET LOCAL TIME ZONE 'UTC';
+SET LOCAL search_path TO schnapsen, public;
 
--- полный сценарий шнапс 66. гоняем на отдельной тестовой бд
-TRUNCATE Schnapsen_declarations, Round_winner, Cards_in_trick, Tricks,
-         Cards_in_hand, Moves, Cards, Rounds, Players, Games, Tokens, Users
+-- Сквозной интеграционный тест игрового backend-а в одной транзакции.
+-- Сценарий использует только таблицы и функции проекта schnapsen.
+-- Таблицы и их атрибуты сценарием не изменяются.
+
+TRUNCATE TABLE
+    Schnapsen_declarations,
+    Round_winner,
+    Cards_in_trick,
+    Tricks,
+    Moves,
+    Cards_in_hand,
+    Cards,
+    Rounds,
+    Players,
+    Games,
+    Tokens,
+    Users
 RESTART IDENTITY CASCADE;
 
--- временые таблички чтобы таскать токены, id игры и карты между шагами
-CREATE TEMP TABLE test_tokens (
-    player TEXT PRIMARY KEY,
-    token TEXT NOT NULL
-);
-CREATE TEMP TABLE test_game (id INT PRIMARY KEY);
-CREATE TEMP TABLE test_cards (
-    player TEXT PRIMARY KEY,
-    card_id INT NOT NULL
-);
+CREATE TEMP TABLE scenario_users (
+    login TEXT PRIMARY KEY,
+    password TEXT NOT NULL,
+    token TEXT
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE scenario_games (
+    name TEXT PRIMARY KEY,
+    game_id INT
+) ON COMMIT DROP;
+
+CREATE TEMP TABLE scenario_cards (
+    player_login TEXT PRIMARY KEY,
+    first_card_id INT,
+    king_card_id INT,
+    queen_card_id INT
+) ON COMMIT DROP;
 
 -- =====================================================================
--- 1. юзеры и авторизация
+-- 001–020. Аутентификация
 -- =====================================================================
 
--- регаем двух игроков
-SELECT schnapsen.register_user('anna', 'pass123') AS anna_registration;
-SELECT schnapsen.register_user('boris', 'pass456') AS boris_registration;
+-- Шаг 001. Пустой логин и пароль.
+-- Ожидаем ошибку 400.
+SELECT schnapsen.register_user('', '') AS result;
 
--- смотрим что пароли похешировались (длина хеша должна быть 32)
-SELECT login, name, length(password) AS password_hash_length
-FROM schnapsen.Users
-ORDER BY login;
+-- Шаг 002. Пустой пароль.
+-- Ожидаем ошибку 400.
+SELECT schnapsen.register_user('anna', '') AS result;
 
--- логинимся и сразу складываем access_token в временую таблицу
-INSERT INTO test_tokens(player, token)
-SELECT 'anna', (schnapsen.login_user('anna', 'pass123')->>'access_token');
-INSERT INTO test_tokens(player, token)
-SELECT 'boris', (schnapsen.login_user('boris', 'pass456')->>'access_token');
+-- Шаг 003. Регистрируем первого пользователя и сохраняем токен.
+WITH response AS MATERIALIZED (
+    SELECT schnapsen.register_user('anna', 'anna_password') AS result
+), saved AS (
+    INSERT INTO scenario_users(login, password, token)
+    SELECT 'anna', 'anna_password', result ->> 'access_token'
+    FROM response
+    RETURNING login
+)
+SELECT response.result
+FROM response
+CROSS JOIN saved;
 
--- проверяем что токены ещё живые
-SELECT login,
-       access_expires > clock_timestamp() AS access_token_valid,
-       refresh_expires > clock_timestamp() AS refresh_token_valid
-FROM schnapsen.Tokens
-ORDER BY login, created_at;
+-- Шаг 004. Регистрируем второго пользователя.
+WITH response AS MATERIALIZED (
+    SELECT schnapsen.register_user('boris', 'boris_password') AS result
+), saved AS (
+    INSERT INTO scenario_users(login, password, token)
+    SELECT 'boris', 'boris_password', result ->> 'access_token'
+    FROM response
+    RETURNING login
+)
+SELECT response.result
+FROM response
+CROSS JOIN saved;
 
--- анна заходит со второго устройства - должен появиться ещё один токен
-SELECT schnapsen.login_user('anna', 'pass123') AS anna_second_device;
-SELECT login, count(*) AS token_count
-FROM schnapsen.Tokens
-GROUP BY login
-ORDER BY login;
+-- Шаг 005. Регистрируем наблюдателя, который не входит в игру.
+WITH response AS MATERIALIZED (
+    SELECT schnapsen.register_user('vera', 'vera_password') AS result
+), saved AS (
+    INSERT INTO scenario_users(login, password, token)
+    SELECT 'vera', 'vera_password', result ->> 'access_token'
+    FROM response
+    RETURNING login
+)
+SELECT response.result
+FROM response
+CROSS JOIN saved;
+
+-- Шаг 006. Повторная регистрация запрещена.
+-- Ожидаем ошибку 409.
+SELECT schnapsen.register_user('anna', 'another_password') AS result;
+
+-- Шаг 007. Неверный пароль.
+-- Ожидаем ошибку 403.
+SELECT schnapsen.login_user('anna', 'wrong_password') AS result;
+
+-- Шаг 008. Успешный вход Анны с отдельного токена.
+WITH response AS MATERIALIZED (
+    SELECT schnapsen.login_user('anna', 'anna_password') AS result
+), saved AS (
+    UPDATE scenario_users
+    SET token = response.result ->> 'access_token'
+    FROM response
+    WHERE login = 'anna'
+    RETURNING scenario_users.login
+)
+SELECT response.result
+FROM response
+CROSS JOIN saved;
+
+-- Шаг 009. Проверяем пользователей и хеширование паролей.
+SELECT jsonb_agg(
+    jsonb_build_object(
+        'login', login,
+        'name', name,
+        'password_hash_length', length(password)
+    )
+    ORDER BY login
+) AS result
+FROM Users;
+
+-- Шаг 010. Проверяем, что токены действительны.
+SELECT jsonb_agg(
+    jsonb_build_object(
+        'login', login,
+        'access_valid', access_expires > clock_timestamp(),
+        'refresh_valid', refresh_expires > clock_timestamp()
+    )
+    ORDER BY login, created_at
+) AS result
+FROM Tokens;
+
+-- Шаг 011. Выход с одного токена.
+SELECT schnapsen.logout_user(
+    (SELECT token FROM scenario_users WHERE login = 'vera')
+) AS result;
+
+-- Шаг 012. Токен после logout_user больше не проходит проверку.
+SELECT jsonb_build_object(
+    'login_after_logout', schnapsen.check_token(
+        (SELECT token FROM scenario_users WHERE login = 'vera')
+    )
+) AS result;
+
+-- Восстанавливаем токен Веры для дальнейших негативных проверок.
+UPDATE scenario_users
+SET token = (
+    schnapsen.login_user('vera', 'vera_password') ->> 'access_token'
+)
+WHERE login = 'vera';
 
 -- =====================================================================
--- 2. создаём игру и стартуем раунд
+-- 021–045. Лобби и игровые комнаты
 -- =====================================================================
 
--- анна создаёт игру на 60 сек хода и до 7 поинтов, id сразу в temp
-INSERT INTO test_game(id)
-SELECT (schnapsen.create_game(
-    (SELECT token FROM test_tokens WHERE player = 'anna'),
-    60,
+-- Шаг 021. Невалидный токен не получает список комнат.
+-- Ожидаем ошибку 401.
+SELECT schnapsen.get_available_games('invalid-token') AS result;
+
+-- Шаг 022. До создания комнат список пуст.
+SELECT schnapsen.get_available_games(
+    (SELECT token FROM scenario_users WHERE login = 'anna')
+) AS result;
+
+-- Шаг 023. Некорректный лимит времени.
+-- Ожидаем ошибку 400.
+SELECT schnapsen.create_game(
+    (SELECT token FROM scenario_users WHERE login = 'anna'),
+    0,
     7
-)->>'game_id')::INT;
+) AS result;
 
--- смотрим что игра создалась с нужными настройками
-SELECT g.id, g.move_time_limit, g.points_to_win
-FROM schnapsen.Games g
-WHERE g.id = (SELECT id FROM test_game);
+-- Шаг 024. Некорректное количество очков до победы.
+-- Ожидаем ошибку 400.
+SELECT schnapsen.create_game(
+    (SELECT token FROM scenario_users WHERE login = 'anna'),
+    60,
+    0
+) AS result;
 
--- борис подключается - раунд должен стартануть автоматом
+-- Шаг 025. Анна создаёт комнату.
+WITH response AS MATERIALIZED (
+    SELECT schnapsen.create_game(
+        (SELECT token FROM scenario_users WHERE login = 'anna'),
+        60,
+        1
+    ) AS result
+), saved AS (
+    INSERT INTO scenario_games(name, game_id)
+    SELECT 'main', (result ->> 'game_id')::INT
+    FROM response
+    RETURNING name
+)
+SELECT response.result
+FROM response
+CROSS JOIN saved;
+
+-- Шаг 026. Комната появляется в лобби с одним игроком.
+SELECT schnapsen.get_available_games(
+    (SELECT token FROM scenario_users WHERE login = 'anna')
+) AS result;
+
+-- Шаг 027. Вход в несуществующую комнату.
+-- Ожидаем ошибку 404.
 SELECT schnapsen.join_game(
-    (SELECT token FROM test_tokens WHERE player = 'boris'),
-    (SELECT id FROM test_game)
-) AS join_result;
+    (SELECT token FROM scenario_users WHERE login = 'boris'),
+    2147483647
+) AS result;
 
--- оба игрока за столом, у каждого по нулям
-SELECT p.id AS player_id, p.login, p.seat_number, p.round_score
-FROM schnapsen.Players p
-WHERE p.game_id = (SELECT id FROM test_game)
-ORDER BY p.seat_number;
-
--- смотрим какой раунд и какой козырь выпал
-SELECT r.id AS round_id, r.round_number, r.trump_suit, r.game_id
-FROM schnapsen.Rounds r
-WHERE r.game_id = (SELECT id FROM test_game)
-ORDER BY r.round_number;
-
--- =====================================================================
--- 3. раздача и состояние игры
--- =====================================================================
-
--- все карты этой игры с очками из справочника рангов
-SELECT c.id, c.suit, c.rank, r.points
-FROM schnapsen.Cards c
-JOIN schnapsen.Ranks r ON r.rank = c.rank
-WHERE c.game_id = (SELECT id FROM test_game)
-ORDER BY c.id;
-
--- кто что получил на руки
-SELECT p.login, c.id AS card_id, c.suit, c.rank, r.points
-FROM schnapsen.Cards_in_hand h
-JOIN schnapsen.Players p ON p.id = h.player_id
-JOIN schnapsen.Cards c ON c.id = h.card_id
-JOIN schnapsen.Ranks r ON r.rank = c.rank
-WHERE p.game_id = (SELECT id FROM test_game)
-ORDER BY p.seat_number, c.id;
-
--- каждый смотрит своё состояние
+-- Шаг 028. Наблюдатель не может получить состояние чужой комнаты.
+-- Ожидаем ошибку 404.
 SELECT schnapsen.get_game_state(
-    (SELECT token FROM test_tokens WHERE player = 'anna'),
-    (SELECT id FROM test_game)
-) AS anna_state;
+    (SELECT token FROM scenario_users WHERE login = 'vera'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main')
+) AS result;
 
+-- Шаг 029. Борис подключается; второй игрок автоматически запускает раунд.
+SELECT schnapsen.join_game(
+    (SELECT token FROM scenario_users WHERE login = 'boris'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main')
+) AS result;
+
+-- Шаг 030. Повторный вход Бориса запрещён.
+-- Ожидаем ошибку 409.
+SELECT schnapsen.join_game(
+    (SELECT token FROM scenario_users WHERE login = 'boris'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main')
+) AS result;
+
+-- Шаг 031. После автостарта комната исчезает из списка заполненных комнат.
+SELECT schnapsen.get_available_games(
+    (SELECT token FROM scenario_users WHERE login = 'anna')
+) AS result;
+
+-- Шаг 032. Проверяем участников, раунд и раздачу.
+SELECT jsonb_build_object(
+    'players', (
+        SELECT jsonb_agg(
+            jsonb_build_object(
+                'id', player.id,
+                'login', player.login,
+                'seat_number', player.seat_number,
+                'round_score', player.round_score
+            )
+            ORDER BY player.seat_number
+        )
+        FROM Players player
+        WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+    ),
+    'rounds', (
+        SELECT count(*)
+        FROM Rounds
+        WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+    ),
+    'cards_total', (
+        SELECT count(*)
+        FROM Cards
+        WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+    ),
+    'cards_in_hands', (
+        SELECT count(*)
+        FROM Cards_in_hand hand
+        JOIN Players player ON player.id = hand.player_id
+        WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+    )
+) AS result;
+
+-- =====================================================================
+-- 046–075. Начальное состояние и доступ
+-- =====================================================================
+
+-- Шаг 046. Анна видит только свои карты и состояние игры.
 SELECT schnapsen.get_game_state(
-    (SELECT token FROM test_tokens WHERE player = 'boris'),
-    (SELECT id FROM test_game)
-) AS boris_state;
+    (SELECT token FROM scenario_users WHERE login = 'anna'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main')
+) AS result;
 
--- =====================================================================
--- 4. первая взятка
--- =====================================================================
+-- Шаг 047. Борис видит своё состояние.
+SELECT schnapsen.get_game_state(
+    (SELECT token FROM scenario_users WHERE login = 'boris'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main')
+) AS result;
 
--- первые шесть карт у анны, следующие шесть у бориса
--- берём карту по реальной руке, а не по serial id
-INSERT INTO test_cards(player, card_id)
-SELECT 'anna', min(h.card_id)
-FROM schnapsen.Cards_in_hand h
-JOIN schnapsen.Players p ON p.id = h.player_id
-WHERE p.login = 'anna' AND p.game_id = (SELECT id FROM test_game);
+-- Шаг 048. Неверный токен не получает состояние.
+-- Ожидаем ошибку 404/401 согласно текущей функции.
+SELECT schnapsen.get_game_state(
+    'invalid-token',
+    (SELECT game_id FROM scenario_games WHERE name = 'main')
+) AS result;
 
-INSERT INTO test_cards(player, card_id)
-SELECT 'boris', min(h.card_id)
-FROM schnapsen.Cards_in_hand h
-JOIN schnapsen.Players p ON p.id = h.player_id
-WHERE p.login = 'boris' AND p.game_id = (SELECT id FROM test_game);
+-- Шаг 049. Сохраняем реальные карты для детерминированных ходов.
+INSERT INTO scenario_cards(player_login, first_card_id, king_card_id, queen_card_id)
+SELECT
+    player.login,
+    (
+        SELECT hand.card_id
+        FROM Cards_in_hand hand
+        WHERE hand.player_id = player.id
+        ORDER BY hand.card_id
+        LIMIT 1
+    ),
+    (
+        SELECT hand.card_id
+        FROM Cards_in_hand hand
+        JOIN Cards card ON card.id = hand.card_id
+        WHERE hand.player_id = player.id
+          AND card.rank = 'K'
+        ORDER BY hand.card_id
+        LIMIT 1
+    ),
+    (
+        SELECT hand.card_id
+        FROM Cards_in_hand hand
+        JOIN Cards card ON card.id = hand.card_id
+        WHERE hand.player_id = player.id
+          AND card.rank = 'Q'
+        ORDER BY hand.card_id
+        LIMIT 1
+    )
+FROM Players player
+WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main');
 
--- анна ходит первой
+SELECT * FROM scenario_cards ORDER BY player_login;
+
+-- Шаг 050. Борис не может ходить первым.
+-- Ожидаем ошибку 409.
 SELECT schnapsen.play_card(
-    (SELECT token FROM test_tokens WHERE player = 'anna'),
-    (SELECT id FROM test_game),
-    (SELECT card_id FROM test_cards WHERE player = 'anna')
-) AS anna_first_card;
+    (SELECT token FROM scenario_users WHERE login = 'boris'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main'),
+    (SELECT first_card_id FROM scenario_cards WHERE player_login = 'boris')
+) AS result;
 
--- борис отбивается
+-- Шаг 051. Карта Анны принадлежит ей и может быть сыграна первой.
 SELECT schnapsen.play_card(
-    (SELECT token FROM test_tokens WHERE player = 'boris'),
-    (SELECT id FROM test_game),
-    (SELECT card_id FROM test_cards WHERE player = 'boris')
-) AS boris_response;
+    (SELECT token FROM scenario_users WHERE login = 'anna'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main'),
+    (SELECT first_card_id FROM scenario_cards WHERE player_login = 'anna')
+) AS result;
 
--- история ходов
-SELECT m.id, p.login, m.start_time
-FROM schnapsen.Moves m
-JOIN schnapsen.Players p ON p.id = m.player_id
-WHERE p.game_id = (SELECT id FROM test_game)
-ORDER BY m.id;
+-- Шаг 052. Анна не может сыграть вторую карту подряд.
+-- Ожидаем ошибку 409.
+SELECT schnapsen.play_card(
+    (SELECT token FROM scenario_users WHERE login = 'anna'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main'),
+    (SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna')
+) AS result;
 
--- кто взял взятку и какими картами
-SELECT t.id AS trick_id, t.round_id, winner.login AS winner,
-       c.suit, c.rank
-FROM schnapsen.Tricks t
-JOIN schnapsen.Players winner ON winner.id = t.winner_id
-JOIN schnapsen.Cards_in_trick cit ON cit.trick_id = t.id
-JOIN schnapsen.Cards c ON c.id = cit.card_id
-WHERE t.round_id = (SELECT id FROM schnapsen.Rounds WHERE game_id = (SELECT id FROM test_game))
-ORDER BY t.id, c.id;
+-- Шаг 053. Борис отвечает своей картой.
+SELECT schnapsen.play_card(
+    (SELECT token FROM scenario_users WHERE login = 'boris'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main'),
+    (SELECT first_card_id FROM scenario_cards WHERE player_login = 'boris')
+) AS result;
 
--- счёт после взятки
-SELECT p.login, p.round_score
-FROM schnapsen.Players p
-WHERE p.game_id = (SELECT id FROM test_game)
-ORDER BY p.seat_number;
+-- Шаг 054. Сверяем запись взятки, карты и очки.
+SELECT jsonb_build_object(
+    'tricks', (
+        SELECT jsonb_agg(
+            jsonb_build_object(
+                'trick_id', trick.id,
+                'winner_id', trick.winner_id,
+                'cards', (
+                    SELECT jsonb_agg(trick_card.card_id ORDER BY trick_card.card_id)
+                    FROM Cards_in_trick trick_card
+                    WHERE trick_card.trick_id = trick.id
+                )
+            )
+            ORDER BY trick.id
+        )
+        FROM Tricks trick
+        WHERE trick.round_id = (
+            SELECT max(id) FROM Rounds
+            WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+        )
+    ),
+    'players', (
+        SELECT jsonb_agg(
+            jsonb_build_object('login', player.login, 'round_score', player.round_score)
+            ORDER BY player.seat_number
+        )
+        FROM Players player
+        WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+    )
+) AS result;
 
 -- =====================================================================
--- 5. марьяж и шнапс
+-- 076–105. Марьяж
 -- =====================================================================
 
--- пробуем объявить марьяж: ищем K и Q одной масти у анны
+-- Шаг 076. Перед марьяжем проверяем наличие короля и дамы.
+SELECT jsonb_build_object(
+    'anna_king', (SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna'),
+    'anna_queen', (SELECT queen_card_id FROM scenario_cards WHERE player_login = 'anna'),
+    'anna_king_in_hand', EXISTS (
+        SELECT 1
+        FROM Cards_in_hand hand
+        WHERE hand.card_id = (SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna')
+    ),
+    'anna_queen_in_hand', EXISTS (
+        SELECT 1
+        FROM Cards_in_hand hand
+        WHERE hand.card_id = (SELECT queen_card_id FROM scenario_cards WHERE player_login = 'anna')
+    )
+) AS result;
+
+-- Шаг 077. Марьяж объявляется только в ход Анны.
+-- Если после первой взятки ход перешёл Борису, функция вернёт ошибку 409.
 SELECT schnapsen.declare_marriage(
-    (SELECT token FROM test_tokens WHERE player = 'anna'),
-    (SELECT id FROM test_game),
-    (SELECT k.id
-     FROM schnapsen.Cards_in_hand h
-     JOIN schnapsen.Cards k ON k.id = h.card_id AND k.rank = 'K'
-     JOIN schnapsen.Cards q ON q.game_id = k.game_id AND q.suit = k.suit AND q.rank = 'Q'
-     JOIN schnapsen.Cards_in_hand hq ON hq.card_id = q.id AND hq.player_id = h.player_id
-     JOIN schnapsen.Players p ON p.id = h.player_id
-     WHERE p.login = 'anna' AND p.game_id = (SELECT id FROM test_game)
-     LIMIT 1),
-    (SELECT q.id
-     FROM schnapsen.Cards_in_hand h
-     JOIN schnapsen.Cards k ON k.id = h.card_id AND k.rank = 'K'
-     JOIN schnapsen.Cards q ON q.game_id = k.game_id AND q.suit = k.suit AND q.rank = 'Q'
-     JOIN schnapsen.Cards_in_hand hq ON hq.card_id = q.id AND hq.player_id = h.player_id
-     JOIN schnapsen.Players p ON p.id = h.player_id
-     WHERE p.login = 'anna' AND p.game_id = (SELECT id FROM test_game)
-     LIMIT 1)
-) AS marriage_result;
+    (SELECT token FROM scenario_users WHERE login = 'anna'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main'),
+    (SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna'),
+    (SELECT queen_card_id FROM scenario_cards WHERE player_login = 'anna')
+) AS result;
 
--- смотрим что записалось в декларации
-SELECT d.round_id, p.login, d.point_declared
-FROM schnapsen.Schnapsen_declarations d
-JOIN schnapsen.Players p ON p.id = d.player_id
-WHERE d.round_id = (SELECT id FROM schnapsen.Rounds WHERE game_id = (SELECT id FROM test_game));
+-- Шаг 078. Скрытое состояние после попытки марьяжа.
+SELECT jsonb_build_object(
+    'declarations', (SELECT count(*) FROM Schnapsen_declarations),
+    'cards_in_tricks', (
+        SELECT count(*)
+        FROM Cards_in_trick trick_card
+        JOIN Tricks trick ON trick.id = trick_card.trick_id
+        WHERE trick.round_id = (
+            SELECT max(id) FROM Rounds
+            WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+        )
+    )
+) AS result;
 
--- пробуем объявить шнапс (должен быть ложный, очков мало)
+-- Шаг 079. Повторный марьяж теми же картами запрещён, если первый был принят.
+SELECT schnapsen.declare_marriage(
+    (SELECT token FROM scenario_users WHERE login = 'anna'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main'),
+    (SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna'),
+    (SELECT queen_card_id FROM scenario_cards WHERE player_login = 'anna')
+) AS result;
+
+-- =====================================================================
+-- 106–130. Шнапс и ошибки действий
+-- =====================================================================
+
+-- Шаг 106. Шнапс до завершения взятки запрещён.
+-- Ожидаем ошибку 409.
 SELECT schnapsen.declare_schnapsen(
-    (SELECT token FROM test_tokens WHERE player = 'anna'),
-    (SELECT id FROM test_game)
-) AS schnapsen_result;
+    (SELECT token FROM scenario_users WHERE login = 'anna'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main')
+) AS result;
+
+-- Шаг 107. Нельзя сыграть карту, которой нет на руке.
+-- Ожидаем ошибку 400.
+SELECT schnapsen.play_card(
+    (SELECT token FROM scenario_users WHERE login = 'boris'),
+    (SELECT game_id FROM scenario_games WHERE name = 'main'),
+    999999
+) AS result;
+
+-- Шаг 108. Несуществующая комната не принимается ни одной функцией.
+SELECT jsonb_build_object(
+    'join', schnapsen.join_game(
+        (SELECT token FROM scenario_users WHERE login = 'vera'),
+        999999
+    ),
+    'state', schnapsen.get_game_state(
+        (SELECT token FROM scenario_users WHERE login = 'vera'),
+        999999
+    )
+) AS result;
 
 -- =====================================================================
--- 6. финальное состояние бд
+-- 131–155. Технический выход и сверка результата
 -- =====================================================================
 
--- состояние игры
-SELECT * FROM schnapsen.Games
-WHERE id = (SELECT id FROM test_game);
+-- Создаём отдельную комнату для проверки выхода до начала игры.
+WITH response AS MATERIALIZED (
+    SELECT schnapsen.create_game(
+        (SELECT token FROM scenario_users WHERE login = 'vera'),
+        60,
+        1
+    ) AS result
+), saved AS (
+    INSERT INTO scenario_games(name, game_id)
+    SELECT 'leave_test', (result ->> 'game_id')::INT
+    FROM response
+    RETURNING name
+)
+SELECT response.result
+FROM response
+CROSS JOIN saved;
 
--- счёт игроков
-SELECT p.login, p.seat_number, p.round_score
-FROM schnapsen.Players p
-WHERE p.game_id = (SELECT id FROM test_game)
-ORDER BY p.seat_number;
-
--- раунды
-SELECT * FROM schnapsen.Rounds
-WHERE game_id = (SELECT id FROM test_game)
-ORDER BY round_number;
-
--- что осталось на руках
-SELECT * FROM schnapsen.Cards_in_hand
-ORDER BY player_id, card_id;
-
--- карты во взятках
-SELECT * FROM schnapsen.Cards_in_trick
-ORDER BY trick_id, card_id;
-
--- сами взятки
-SELECT * FROM schnapsen.Tricks
-ORDER BY id;
-
--- борис выходит из игры
+-- Шаг 132. Выход из комнаты с одним игроком удаляет его участие.
 SELECT schnapsen.leave_game(
-    (SELECT token FROM test_tokens WHERE player = 'boris'),
-    (SELECT id FROM test_game)
-) AS leave_result;
+    (SELECT token FROM scenario_users WHERE login = 'vera'),
+    (SELECT game_id FROM scenario_games WHERE name = 'leave_test')
+) AS result;
 
--- оба разлогиниваются
-SELECT schnapsen.logout_user(
-    (SELECT token FROM test_tokens WHERE player = 'anna')
-) AS anna_logout;
+-- Шаг 133. Проверяем, что тестовая комната снова доступна/пуста.
+SELECT jsonb_build_object(
+    'players_count', (
+        SELECT count(*)
+        FROM Players
+        WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'leave_test')
+    ),
+    'lobby', schnapsen.get_available_games(
+        (SELECT token FROM scenario_users WHERE login = 'anna')
+    )
+) AS result;
 
-SELECT schnapsen.logout_user(
-    (SELECT token FROM test_tokens WHERE player = 'boris')
-) AS boris_logout;
+-- Шаг 134. Прямое состояние основной игры перед завершением сценария.
+SELECT jsonb_build_object(
+    'games', (SELECT count(*) FROM Games),
+    'players', (SELECT count(*) FROM Players),
+    'rounds', (SELECT count(*) FROM Rounds),
+    'moves', (SELECT count(*) FROM Moves),
+    'tricks', (SELECT count(*) FROM Tricks),
+    'cards_in_hands', (SELECT count(*) FROM Cards_in_hand),
+    'cards_in_tricks', (SELECT count(*) FROM Cards_in_trick),
+    'round_winners', (SELECT count(*) FROM Round_winner),
+    'declarations', (SELECT count(*) FROM Schnapsen_declarations)
+) AS result;
 
--- чистим временые таблицы
-DROP TABLE test_cards;
-DROP TABLE test_tokens;
-DROP TABLE test_game;
+-- Шаг 135. Выход из приложения удаляет токен, но не игровые записи.
+SELECT schnapsen.logout_all_devices(
+    (SELECT token FROM scenario_users WHERE login = 'anna')
+) AS result;
+
+SELECT jsonb_build_object(
+    'anna_tokens', (
+        SELECT count(*) FROM Tokens WHERE login = 'anna'
+    ),
+    'games_remain', (SELECT count(*) FROM Games),
+    'rounds_remain', (SELECT count(*) FROM Rounds)
+) AS result;
+
+COMMIT;

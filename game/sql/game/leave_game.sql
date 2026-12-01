@@ -7,23 +7,103 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, schnapsen, pg_temp AS $$
 DECLARE
-    user_login VARCHAR(30);
+    v_user_login VARCHAR(30);
+    v_player_id INT;
+    v_opponent_id INT;
+    v_round_id INT;
+    v_game_points INT;
+    v_points_to_win INT;
 BEGIN
-    user_login := check_token(p_access_token);
+    PERFORM 1
+    FROM Games
+    WHERE id = p_game_id
+    FOR UPDATE;
 
-    IF user_login IS NULL THEN
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('error', 404, 'message', 'Игра не найдена');
+    END IF;
+
+    v_user_login := check_token(p_access_token);
+
+    SELECT id
+    INTO v_player_id
+    FROM Players
+    WHERE game_id = p_game_id
+      AND login = v_user_login;
+
+    IF v_user_login IS NULL THEN
         RETURN jsonb_build_object('error', 401, 'message', 'Невалидный токен');
     END IF;
 
-    IF NOT EXISTS (
-        SELECT 1 FROM Players
-        WHERE game_id = p_game_id AND login = user_login
-    ) THEN
+    IF v_player_id IS NULL THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игрок не найден в игре');
     END IF;
 
-    -- Игрок сохраняется для целостности истории Moves и Tricks.
+    SELECT id
+    INTO v_opponent_id
+    FROM Players
+    WHERE game_id = p_game_id
+      AND id <> v_player_id
+    LIMIT 1;
 
-    RETURN jsonb_build_object('message', 'Вы вышли из игры');
+    IF v_opponent_id IS NULL THEN
+        DELETE FROM Players
+        WHERE id = v_player_id;
+
+        RETURN jsonb_build_object(
+            'status', 'room_left',
+            'message', 'Вы вышли из комнаты'
+        );
+    END IF;
+
+    SELECT id
+    INTO v_round_id
+    FROM Rounds
+    WHERE game_id = p_game_id
+    ORDER BY round_number DESC
+    LIMIT 1;
+
+    IF v_round_id IS NULL THEN
+        DELETE FROM Players
+        WHERE id = v_player_id;
+
+        RETURN jsonb_build_object(
+            'status', 'room_left',
+            'message', 'Вы вышли из комнаты'
+        );
+    END IF;
+
+    INSERT INTO Round_winner (round_id, player_id)
+    VALUES (v_round_id, v_opponent_id)
+    ON CONFLICT (round_id) DO NOTHING;
+
+    SELECT count(*)
+    INTO v_game_points
+    FROM Round_winner winner
+    JOIN Rounds round_data ON round_data.id = winner.round_id
+    WHERE round_data.game_id = p_game_id
+      AND winner.player_id = v_opponent_id;
+
+    SELECT points_to_win
+    INTO v_points_to_win
+    FROM Games
+    WHERE id = p_game_id;
+
+    IF v_game_points >= v_points_to_win THEN
+        RETURN jsonb_build_object(
+            'status', 'game_finished',
+            'reason', 'technical_win',
+            'winner_player_id', v_opponent_id,
+            'game_points', v_game_points
+        );
+    END IF;
+
+    RETURN jsonb_build_object(
+        'status', 'round_finished',
+        'reason', 'technical_win',
+        'winner_player_id', v_opponent_id,
+        'game_points', v_game_points,
+        'next_round', 'pending'
+    );
 END
 $$;

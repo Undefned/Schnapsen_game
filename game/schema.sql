@@ -5,7 +5,6 @@ CREATE SCHEMA IF NOT EXISTS schnapsen;
 SET search_path TO schnapsen;
 SET TIME ZONE 'UTC';
 
--- Пользователи приложения. Таблица Tokens оставлена отдельно для API/JWT.
 CREATE TABLE Users (
     login VARCHAR(30) PRIMARY KEY,
     password VARCHAR(255) NOT NULL,

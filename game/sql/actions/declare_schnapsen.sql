@@ -7,37 +7,144 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, schnapsen, pg_temp AS $$
 DECLARE
-    user_login VARCHAR(30);
-    player_id INT;
-    round_id INT;
-    player_score INT;
+    v_user_login VARCHAR(30);
+    v_player_id INT;
+    v_opponent_id INT;
+    v_round_id INT;
+    v_player_score INT;
+    v_trick_id INT;
+    v_trick_card_count INT;
+    v_last_trick_winner_id INT;
+    v_game_points INT;
+    v_points_to_win INT;
 BEGIN
-    user_login := check_token(p_access_token);
+    PERFORM 1
+    FROM Games
+    WHERE id = p_game_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('error', 404, 'message', 'Игра не найдена');
+    END IF;
+
+    v_user_login := check_token(p_access_token);
 
     SELECT id, round_score
-    INTO player_id, player_score
+    INTO v_player_id, v_player_score
     FROM Players
     WHERE game_id = p_game_id
-      AND login = user_login;
+      AND login = v_user_login;
 
     SELECT id
-    INTO round_id
-    FROM Rounds
+    INTO v_opponent_id
+    FROM Players
     WHERE game_id = p_game_id
-    ORDER BY round_number DESC
+      AND id <> v_player_id
     LIMIT 1;
 
-    IF player_id IS NULL OR round_id IS NULL THEN
+    SELECT round_data.id
+    INTO v_round_id
+    FROM Rounds round_data
+    WHERE round_data.game_id = p_game_id
+    ORDER BY round_data.round_number DESC
+    LIMIT 1;
+
+    IF v_user_login IS NULL OR v_player_id IS NULL OR v_round_id IS NULL THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра или игрок не найдены');
     END IF;
 
-    INSERT INTO Schnapsen_declarations (round_id, point_declared, player_id)
-    VALUES (round_id, player_score, player_id)
+    IF EXISTS (
+        SELECT 1
+        FROM Round_winner
+        WHERE round_id = v_round_id
+    ) THEN
+        RETURN jsonb_build_object('error', 409, 'message', 'Раунд уже завершён');
+    END IF;
+
+    SELECT trick.id, count(trick_card.card_id)
+    INTO v_trick_id, v_trick_card_count
+    FROM Tricks trick
+    LEFT JOIN Cards_in_trick trick_card ON trick_card.trick_id = trick.id
+    WHERE trick.round_id = v_round_id
+    GROUP BY trick.id
+    ORDER BY trick.id DESC
+    LIMIT 1;
+
+    IF v_trick_id IS NULL OR v_trick_card_count < 2 THEN
+        RETURN jsonb_build_object(
+            'error', 409,
+            'message', 'Шнапс можно объявить только после завершения взятки'
+        );
+    END IF;
+
+    SELECT winner_id
+    INTO v_last_trick_winner_id
+    FROM Tricks
+    WHERE id = v_trick_id;
+
+    IF v_last_trick_winner_id <> v_player_id THEN
+        RETURN jsonb_build_object(
+            'error', 409,
+            'message', 'Шнапс можно объявить только после своей взятки'
+        );
+    END IF;
+
+    INSERT INTO Round_winner (round_id, player_id)
+    VALUES (
+        v_round_id,
+        CASE WHEN v_player_score >= 66 THEN v_player_id ELSE v_opponent_id END
+    )
     ON CONFLICT (round_id) DO NOTHING;
 
+    SELECT count(*)
+    INTO v_game_points
+    FROM Round_winner winner
+    JOIN Rounds round_data ON round_data.id = winner.round_id
+    WHERE round_data.game_id = p_game_id
+      AND winner.player_id = CASE
+          WHEN v_player_score >= 66 THEN v_player_id
+          ELSE v_opponent_id
+      END;
+
+    SELECT points_to_win
+    INTO v_points_to_win
+    FROM Games
+    WHERE id = p_game_id;
+
+    IF v_player_score >= 66 THEN
+        IF v_game_points >= v_points_to_win THEN
+            RETURN jsonb_build_object(
+                'status', 'game_finished',
+                'schnapsen', 'honest',
+                'winner_player_id', v_player_id,
+                'game_points', v_game_points
+            );
+        END IF;
+
+        RETURN jsonb_build_object(
+            'status', 'round_finished',
+            'schnapsen', 'honest',
+            'winner_player_id', v_player_id,
+            'game_points', v_game_points,
+            'next_round', 'pending'
+        );
+    END IF;
+
+    IF v_game_points >= v_points_to_win THEN
+        RETURN jsonb_build_object(
+            'status', 'game_finished',
+            'schnapsen', 'false',
+            'winner_player_id', v_opponent_id,
+            'game_points', v_game_points
+        );
+    END IF;
+
     RETURN jsonb_build_object(
-        'status', CASE WHEN player_score >= 66 THEN 'honest_schnapsen' ELSE 'false_schnapsen' END,
-        'score', player_score
+        'status', 'round_finished',
+        'schnapsen', 'false',
+        'winner_player_id', v_opponent_id,
+        'game_points', v_game_points,
+        'next_round', 'pending'
     );
 END
 $$;

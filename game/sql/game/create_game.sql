@@ -8,13 +8,13 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, schnapsen, pg_temp AS $$
 DECLARE
-    user_login VARCHAR(30);
-    game_id INT;
-    player_id INT;
+    v_user_login VARCHAR(30);
+    v_game_id INT;
+    v_player_id INT;
 BEGIN
-    user_login := check_token(p_access_token);
+    v_user_login := check_token(p_access_token);
 
-    IF user_login IS NULL THEN
+    IF v_user_login IS NULL THEN
         RETURN jsonb_build_object('error', 401, 'message', 'Невалидный токен');
     END IF;
 
@@ -28,12 +28,12 @@ BEGIN
 
     INSERT INTO Games (move_time_limit, points_to_win)
     VALUES (p_move_time_limit, p_points_to_win)
-    RETURNING id INTO game_id;
+    RETURNING id INTO v_game_id;
 
     INSERT INTO Players (seat_number, game_id, login)
-    VALUES (1, game_id, user_login)
-    RETURNING id INTO player_id;
+    VALUES (1, v_game_id, v_user_login)
+    RETURNING id INTO v_player_id;
 
-    RETURN jsonb_build_object('game_id', game_id, 'player_id', player_id, 'status', 'создана');
+    RETURN jsonb_build_object('game_id', v_game_id, 'player_id', v_player_id, 'status', 'создана');
 END
 $$;
