@@ -1,11 +1,11 @@
 {
   "meta": {
-    "completed_at_utc": "2026-12-02T10:46:26.784641+00:00",
-    "steps": 56,
+    "completed_at_utc": "2026-12-02T12:01:56.681360+00:00",
+    "steps": 59,
     "source_sha256": {
       "schema.sql": "028427fa3e39751da3f148dd8b3cb072e09c5abe79e8ff03d147b5fdf5bef56a",
       "functions.sql": "42ea057517257e9396087eff92009a89b1709f8dc047d843b1be13cc3e018e4d",
-      "scenario.sql": "499e40e0e9165f536f7393d49f114e8b4bc3da6cb1694a8c858a1810d3a6a193",
+      "scenario.sql": "1db80fd9c8ae1cd8a39f9ff999db53676f54f45c4c14f617ab2afad2945354b9",
       "sql/actions/declare_schnapsen.sql": "b55d6e167e05b5bb72be0e42b1ad96db1f9b1d9f1a9a13be83c7525037a66580"
     }
   },
@@ -65,10 +65,10 @@
       "result": [
         [
           {
-            "access_token": "be3daadc3786014072b2d653c4bd6406e909aa516638d26f33041bf916d41230",
-            "refresh_token": "44e56198f368415fdf6a2ffd65b4d4677d3d3140feec7a139efafc453b9a26e4",
-            "access_expires": "2026-12-02T11:46:26.661232",
-            "refresh_expires": "2026-12-09T10:46:26.661523"
+            "access_token": "1e692ecbd284ecef168dbc304dfffe1f35425278fa3c0c8940a6f8ae0c68a736",
+            "refresh_token": "2e83e5b56ef6db102a3c2b86433a625fc095b15aefc7b0d426c9665f804540ff",
+            "access_expires": "2026-12-02T13:01:56.5025",
+            "refresh_expires": "2026-12-09T12:01:56.502583"
           }
         ]
       ]
@@ -78,10 +78,10 @@
       "result": [
         [
           {
-            "access_token": "b3d0795613c24d55959ef4f712bddb9f4b4fca6d6c4041d561c89f4e1a0f4e24",
-            "refresh_token": "74f739ac79a4fc12b08a821611c55851ae8ce37129b50a5c024af8398848ee8b",
-            "access_expires": "2026-12-02T11:46:26.671266",
-            "refresh_expires": "2026-12-09T10:46:26.671273"
+            "access_token": "454b0bcf6c06e5c8220ef20f7d75fb3eaea5f99e4555995c07be818b7501ece7",
+            "refresh_token": "1a2f022d37f0f050c31da083743f071366984b086e673b87ff17986e1459dcec",
+            "access_expires": "2026-12-02T13:01:56.546672",
+            "refresh_expires": "2026-12-09T12:01:56.546675"
           }
         ]
       ]
@@ -91,10 +91,10 @@
       "result": [
         [
           {
-            "access_token": "d7e799dc4b7d7b948dc80829a5e705ef0e347d5e9303906eec1a8a0d04ceef72",
-            "refresh_token": "29bc568a04837c822e7d09d09d00250c04b9f7a55080c8acff599749add2f927",
-            "access_expires": "2026-12-02T11:46:26.679412",
-            "refresh_expires": "2026-12-09T10:46:26.679415"
+            "access_token": "7f55a0ef96b86984eae0e9076950ddf230dd4bb188efdf7714165f1283ef03eb",
+            "refresh_token": "448c2def95d39610077533e9d441f723dc7cc9846bca3e7492c16dd3812849bb",
+            "access_expires": "2026-12-02T13:01:56.553882",
+            "refresh_expires": "2026-12-09T12:01:56.553889"
           }
         ]
       ]
@@ -126,10 +126,10 @@
       "result": [
         [
           {
-            "access_token": "c3c76a98579a66b6f87aed1b73abfad7589ef365452ccc3f33a5203c1982b66d",
-            "refresh_token": "c06c422ffae80e81e5f9da9743631d306af17fb2a717a10373d101b6801f5125",
-            "access_expires": "2026-12-02T11:46:26.694001",
-            "refresh_expires": "2026-12-09T10:46:26.694006"
+            "access_token": "ef78839de2c66e1184176dadbb753ad7fdd8d5f2cbef7acf282364ecde9a3314",
+            "refresh_token": "1a9134c3aa8ac87d1e8939775b6950d1be2f425aba9669beabb10a1e768f5927",
+            "access_expires": "2026-12-02T13:01:56.571373",
+            "refresh_expires": "2026-12-09T12:01:56.571376"
           }
         ]
       ]
@@ -445,8 +445,21 @@
             "current_trick": null,
             "points_to_win": 1,
             "move_time_limit": 60,
+            "current_player_id": 1,
             "last_completed_trick": null,
             "round_winner_player_id": null
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT jsonb_build_object(\n    'current_player_id', state ->> 'current_player_id',\n    'expected_player_id', (\n        S",
+      "result": [
+        [
+          {
+            "passed": true,
+            "current_player_id": "1",
+            "expected_player_id": 1
           }
         ]
       ]
@@ -521,6 +534,7 @@
             "current_trick": null,
             "points_to_win": 1,
             "move_time_limit": 60,
+            "current_player_id": 1,
             "last_completed_trick": null,
             "round_winner_player_id": null
           }
@@ -585,6 +599,18 @@
       ]
     },
     {
+      "query": "SELECT jsonb_build_object(\n    'current_player_id', state ->> 'current_player_id',\n    'expected_player_id', (\n        S",
+      "result": [
+        [
+          {
+            "passed": true,
+            "current_player_id": "2",
+            "expected_player_id": 2
+          }
+        ]
+      ]
+    },
+    {
       "query": "SELECT schnapsen.play_card(\n    (SELECT token FROM scenario_users WHERE login = 'anna'),\n    (SELECT game_id FROM scenar",
       "result": [
         [
@@ -603,6 +629,18 @@
             "points": 0,
             "status": "trick_completed",
             "winner_player_id": 2
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT jsonb_build_object(\n    'current_player_id', state ->> 'current_player_id',\n    'last_trick_winner_id', state -> ",
+      "result": [
+        [
+          {
+            "passed": true,
+            "current_player_id": "2",
+            "last_trick_winner_id": "2"
           }
         ]
       ]

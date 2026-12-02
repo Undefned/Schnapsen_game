@@ -14,6 +14,10 @@ DECLARE
     v_players_state JSONB;                  -- список всех игроков партии с их очками и счётом
     v_current_trick JSONB;                  -- незавершённая взятка (одна карта)
     v_last_completed_trick JSONB;           -- последняя завершённая взятка (две и больше карт)
+    v_current_player_id INT;                -- игрок, который должен ходить следующим
+    v_last_trick_id INT;
+    v_last_trick_card_count INT;
+    v_last_trick_winner_id INT;
 BEGIN
     -- проверяем токен и получаем логин
     v_user_login := check_token(p_access_token);
@@ -102,6 +106,33 @@ BEGIN
       AND (SELECT count(*) FROM Cards_in_trick ct WHERE ct.trick_id = t.id) = 1
     ORDER BY t.id DESC LIMIT 1;
 
+    SELECT trick.id, count(trick_card.card_id), trick.winner_id
+    INTO v_last_trick_id, v_last_trick_card_count, v_last_trick_winner_id
+    FROM Tricks trick
+    LEFT JOIN Cards_in_trick trick_card ON trick_card.trick_id = trick.id
+    WHERE trick.round_id = v_current_round.id
+    GROUP BY trick.id, trick.winner_id
+    ORDER BY trick.id DESC
+    LIMIT 1;
+
+    IF v_last_trick_id IS NULL THEN
+        SELECT player.id
+        INTO v_current_player_id
+        FROM Players player
+        WHERE player.game_id = p_game_id
+          AND player.seat_number = 1;
+    ELSIF v_last_trick_card_count = 1 THEN
+        SELECT opponent.id
+        INTO v_current_player_id
+        FROM Players first_player
+        JOIN Players opponent
+          ON opponent.game_id = first_player.game_id
+         AND opponent.id <> first_player.id
+        WHERE first_player.id = v_last_trick_winner_id;
+    ELSE
+        v_current_player_id := v_last_trick_winner_id;
+    END IF;
+
     -- последняя завершённая взятка: в ней две или больше карт
     SELECT jsonb_build_object(
         'trick_id', t.id,
@@ -126,6 +157,7 @@ BEGIN
         'move_time_limit', (SELECT move_time_limit FROM Games WHERE id = p_game_id),
         'points_to_win', (SELECT points_to_win FROM Games WHERE id = p_game_id),
         'my_player_id', v_player_id,
+        'current_player_id', v_current_player_id,
         'my_cards', v_player_cards,
         'my_score', (SELECT round_score FROM Players WHERE id = v_player_id),
         'players', v_players_state,

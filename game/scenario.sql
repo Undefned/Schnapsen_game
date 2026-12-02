@@ -298,6 +298,29 @@ SELECT schnapsen.get_game_state(
     (SELECT game_id FROM scenario_games WHERE name = 'main')
 ) AS result;
 
+-- Шаг 046a. До первого хода очередь у игрока на месте 1.
+SELECT jsonb_build_object(
+    'current_player_id', state ->> 'current_player_id',
+    'expected_player_id', (
+        SELECT id
+        FROM Players
+        WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+          AND seat_number = 1
+    ),
+    'passed', (state ->> 'current_player_id')::INT = (
+        SELECT id
+        FROM Players
+        WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+          AND seat_number = 1
+    )
+)
+FROM (
+    SELECT schnapsen.get_game_state(
+        (SELECT token FROM scenario_users WHERE login = 'anna'),
+        (SELECT game_id FROM scenario_games WHERE name = 'main')
+    ) AS state
+) game_state;
+
 -- Шаг 047. Борис видит своё состояние.
 SELECT schnapsen.get_game_state(
     (SELECT token FROM scenario_users WHERE login = 'boris'),
@@ -367,6 +390,29 @@ SELECT schnapsen.play_card(
     (SELECT first_card_id FROM scenario_cards WHERE player_login = 'anna')
 ) AS result;
 
+-- Шаг 051a. После первой карты очередь переходит к Борису.
+SELECT jsonb_build_object(
+    'current_player_id', state ->> 'current_player_id',
+    'expected_player_id', (
+        SELECT id
+        FROM Players
+        WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+          AND login = 'boris'
+    ),
+    'passed', (state ->> 'current_player_id')::INT = (
+        SELECT id
+        FROM Players
+        WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+          AND login = 'boris'
+    )
+)
+FROM (
+    SELECT schnapsen.get_game_state(
+        (SELECT token FROM scenario_users WHERE login = 'anna'),
+        (SELECT game_id FROM scenario_games WHERE name = 'main')
+    ) AS state
+) game_state;
+
 -- Шаг 052. Анна не может сыграть вторую карту подряд.
 -- Ожидаем ошибку 409.
 SELECT schnapsen.play_card(
@@ -381,6 +427,20 @@ SELECT schnapsen.play_card(
     (SELECT game_id FROM scenario_games WHERE name = 'main'),
     (SELECT first_card_id FROM scenario_cards WHERE player_login = 'boris')
 ) AS result;
+
+-- Шаг 053a. После завершения взятки первым ходит её победитель.
+SELECT jsonb_build_object(
+    'current_player_id', state ->> 'current_player_id',
+    'last_trick_winner_id', state -> 'last_completed_trick' ->> 'winner_player_id',
+    'passed', (state ->> 'current_player_id')::INT =
+              ((state -> 'last_completed_trick' ->> 'winner_player_id')::INT)
+)
+FROM (
+    SELECT schnapsen.get_game_state(
+        (SELECT token FROM scenario_users WHERE login = 'anna'),
+        (SELECT game_id FROM scenario_games WHERE name = 'main')
+    ) AS state
+) game_state;
 
 -- Шаг 054. Сверяем запись взятки, карты и очки.
 SELECT jsonb_build_object(
