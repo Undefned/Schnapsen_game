@@ -178,11 +178,6 @@ async function executeSelected(event) {
   }
   for (const field of parameters.querySelectorAll("input")) field.classList.remove("invalid");
 
-  if (state.selected.mutates) {
-    const accepted = window.confirm(`Функция «${state.selected.title}» может изменить данные в PostgreSQL. Вызов сразу сохранит изменения. Продолжить?`);
-    if (!accepted) return;
-  }
-
   state.busy = true;
   submitButton.disabled = true;
   submitButton.querySelector("span:first-child").textContent = "Выполняю…";
