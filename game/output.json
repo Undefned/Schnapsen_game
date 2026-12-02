@@ -1,151 +1,321 @@
 {
   "meta": {
-    "completed_at_utc": "2026-11-25T21:22:06.066523+00:00",
-    "steps": 44,
+    "completed_at_utc": "2026-12-02T10:46:26.784641+00:00",
+    "steps": 56,
     "source_sha256": {
-      "schema.sql": "2f2c56e963aca38b2a30e081848a316a18a0aae5d0571cccd1d1570b877f5361",
-      "functions.sql": "e7a6c3d79faddb5affb31c8583d7a218e1b611f7cf4867313dd8fe09e186eb56",
-      "scenario.sql": "cbe2f45e4722dd663024a2d2f6c43ba64c4b60907dd29716b314eca16e21becd",
-      "sql/actions/declare_schnapsen.sql": "d43ccc118f7a2480ec48a4b1d771467574d3710592476bf57ce838614939bb39"
+      "schema.sql": "028427fa3e39751da3f148dd8b3cb072e09c5abe79e8ff03d147b5fdf5bef56a",
+      "functions.sql": "42ea057517257e9396087eff92009a89b1709f8dc047d843b1be13cc3e018e4d",
+      "scenario.sql": "499e40e0e9165f536f7393d49f114e8b4bc3da6cb1694a8c858a1810d3a6a193",
+      "sql/actions/declare_schnapsen.sql": "b55d6e167e05b5bb72be0e42b1ad96db1f9b1d9f1a9a13be83c7525037a66580"
     }
   },
   "steps": [
     {
-      "query": "SET search_path TO schnapsen",
+      "query": "BEGIN",
       "result": null
     },
     {
-      "query": "TRUNCATE Schnapsen_declarations, Round_winner, Cards_in_trick, Tricks,\n         Cards_in_hand, Moves, Cards, Rounds, Pla",
+      "query": "SET LOCAL TIME ZONE 'UTC'",
       "result": null
     },
     {
-      "query": "CREATE TEMP TABLE test_tokens (\n    player TEXT PRIMARY KEY,\n    token TEXT NOT NULL\n)",
+      "query": "SET LOCAL search_path TO schnapsen, public",
       "result": null
     },
     {
-      "query": "CREATE TEMP TABLE test_game (id INT PRIMARY KEY)",
+      "query": "TRUNCATE TABLE\n    Schnapsen_declarations,\n    Round_winner,\n    Cards_in_trick,\n    Tricks,\n    Moves,\n    Cards_in_han",
       "result": null
     },
     {
-      "query": "CREATE TEMP TABLE test_cards (\n    player TEXT PRIMARY KEY,\n    card_id INT NOT NULL\n)",
+      "query": "CREATE TEMP TABLE scenario_users (\n    login TEXT PRIMARY KEY,\n    password TEXT NOT NULL,\n    token TEXT\n) ON COMMIT DR",
       "result": null
     },
     {
-      "query": "SELECT schnapsen.register_user('anna', 'pass123') AS anna_registration",
+      "query": "CREATE TEMP TABLE scenario_games (\n    name TEXT PRIMARY KEY,\n    game_id INT\n) ON COMMIT DROP",
+      "result": null
+    },
+    {
+      "query": "CREATE TEMP TABLE scenario_cards (\n    player_login TEXT PRIMARY KEY,\n    first_card_id INT,\n    king_card_id INT,\n    q",
+      "result": null
+    },
+    {
+      "query": "SELECT schnapsen.register_user('', '') AS result",
       "result": [
         [
           {
-            "access_token": "490135451f20b3d9e18476cbcab415d4e6e9421ad3aba8589edc7416c710acfc",
-            "refresh_token": "5c54d037e82f9a7a9017e9197e65d6d9334de4d819e342b292fd6b33f817be92",
-            "access_expires": "2026-11-25T22:22:05.884245",
-            "refresh_expires": "2026-12-02T21:22:05.884274"
+            "error": 400,
+            "message": "Логин и пароль обязательны"
           }
         ]
       ]
     },
     {
-      "query": "SELECT schnapsen.register_user('boris', 'pass456') AS boris_registration",
+      "query": "SELECT schnapsen.register_user('anna', '') AS result",
       "result": [
         [
           {
-            "access_token": "64dff4c7db1a4cd077ea47e1bf2a59e043408c259a91dfb35e7b101c6f321ef7",
-            "refresh_token": "dc318dac0e1bc3938b639801de6e604175f14b3fda1a29d6028f471b23c5f1d8",
-            "access_expires": "2026-11-25T22:22:05.887282",
-            "refresh_expires": "2026-12-02T21:22:05.887286"
+            "error": 400,
+            "message": "Логин и пароль обязательны"
           }
         ]
       ]
     },
     {
-      "query": "SELECT login, name, length(password) AS password_hash_length\nFROM schnapsen.Users\nORDER BY login",
-      "result": [
-        [
-          "anna",
-          "anna",
-          32
-        ],
-        [
-          "boris",
-          "boris",
-          32
-        ]
-      ]
-    },
-    {
-      "query": "INSERT INTO test_tokens(player, token)\nSELECT 'anna', (schnapsen.login_user('anna', 'pass123')->>'access_token')",
-      "result": null
-    },
-    {
-      "query": "INSERT INTO test_tokens(player, token)\nSELECT 'boris', (schnapsen.login_user('boris', 'pass456')->>'access_token')",
-      "result": null
-    },
-    {
-      "query": "SELECT login,\n       access_expires > clock_timestamp() AS access_token_valid,\n       refresh_expires > clock_timestamp(",
-      "result": [
-        [
-          "anna",
-          true,
-          true
-        ],
-        [
-          "anna",
-          true,
-          true
-        ],
-        [
-          "boris",
-          true,
-          true
-        ],
-        [
-          "boris",
-          true,
-          true
-        ]
-      ]
-    },
-    {
-      "query": "SELECT schnapsen.login_user('anna', 'pass123') AS anna_second_device",
+      "query": "WITH response AS MATERIALIZED (\n    SELECT schnapsen.register_user('anna', 'anna_password') AS result\n), saved AS (\n    ",
       "result": [
         [
           {
-            "access_token": "71aa0a1a63448dead59f4d8847b8f4c50cc1cb705d7e896fbddce1090ad62c7e",
-            "refresh_token": "51ce6d3d88d9aa3682409f0ae28d31212fdc5ae995853c7221638fc84ff8eb1d",
-            "access_expires": "2026-11-25T22:22:05.900323",
-            "refresh_expires": "2026-12-02T21:22:05.900329"
+            "access_token": "be3daadc3786014072b2d653c4bd6406e909aa516638d26f33041bf916d41230",
+            "refresh_token": "44e56198f368415fdf6a2ffd65b4d4677d3d3140feec7a139efafc453b9a26e4",
+            "access_expires": "2026-12-02T11:46:26.661232",
+            "refresh_expires": "2026-12-09T10:46:26.661523"
           }
         ]
       ]
     },
     {
-      "query": "SELECT login, count(*) AS token_count\nFROM schnapsen.Tokens\nGROUP BY login\nORDER BY login",
+      "query": "WITH response AS MATERIALIZED (\n    SELECT schnapsen.register_user('boris', 'boris_password') AS result\n), saved AS (\n  ",
       "result": [
         [
-          "anna",
-          3
-        ],
-        [
-          "boris",
-          2
+          {
+            "access_token": "b3d0795613c24d55959ef4f712bddb9f4b4fca6d6c4041d561c89f4e1a0f4e24",
+            "refresh_token": "74f739ac79a4fc12b08a821611c55851ae8ce37129b50a5c024af8398848ee8b",
+            "access_expires": "2026-12-02T11:46:26.671266",
+            "refresh_expires": "2026-12-09T10:46:26.671273"
+          }
         ]
       ]
     },
     {
-      "query": "INSERT INTO test_game(id)\nSELECT (schnapsen.create_game(\n    (SELECT token FROM test_tokens WHERE player = 'anna'),\n    ",
+      "query": "WITH response AS MATERIALIZED (\n    SELECT schnapsen.register_user('vera', 'vera_password') AS result\n), saved AS (\n    ",
+      "result": [
+        [
+          {
+            "access_token": "d7e799dc4b7d7b948dc80829a5e705ef0e347d5e9303906eec1a8a0d04ceef72",
+            "refresh_token": "29bc568a04837c822e7d09d09d00250c04b9f7a55080c8acff599749add2f927",
+            "access_expires": "2026-12-02T11:46:26.679412",
+            "refresh_expires": "2026-12-09T10:46:26.679415"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.register_user('anna', 'another_password') AS result",
+      "result": [
+        [
+          {
+            "error": 409,
+            "message": "Логин уже занят"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.login_user('anna', 'wrong_password') AS result",
+      "result": [
+        [
+          {
+            "error": 403,
+            "message": "Неверный логин или пароль"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "WITH response AS MATERIALIZED (\n    SELECT schnapsen.login_user('anna', 'anna_password') AS result\n), saved AS (\n    UPD",
+      "result": [
+        [
+          {
+            "access_token": "c3c76a98579a66b6f87aed1b73abfad7589ef365452ccc3f33a5203c1982b66d",
+            "refresh_token": "c06c422ffae80e81e5f9da9743631d306af17fb2a717a10373d101b6801f5125",
+            "access_expires": "2026-12-02T11:46:26.694001",
+            "refresh_expires": "2026-12-09T10:46:26.694006"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT jsonb_agg(\n    jsonb_build_object(\n        'login', login,\n        'name', name,\n        'password_hash_length', ",
+      "result": [
+        [
+          [
+            {
+              "name": "anna",
+              "login": "anna",
+              "bcrypt_hash": true,
+              "password_hash_length": 60
+            },
+            {
+              "name": "boris",
+              "login": "boris",
+              "bcrypt_hash": true,
+              "password_hash_length": 60
+            },
+            {
+              "name": "vera",
+              "login": "vera",
+              "bcrypt_hash": true,
+              "password_hash_length": 60
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "query": "SELECT jsonb_agg(\n    jsonb_build_object(\n        'login', login,\n        'access_valid', access_expires > clock_timesta",
+      "result": [
+        [
+          [
+            {
+              "login": "anna",
+              "access_valid": true,
+              "refresh_valid": true
+            },
+            {
+              "login": "anna",
+              "access_valid": true,
+              "refresh_valid": true
+            },
+            {
+              "login": "boris",
+              "access_valid": true,
+              "refresh_valid": true
+            },
+            {
+              "login": "vera",
+              "access_valid": true,
+              "refresh_valid": true
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.logout_user(\n    (SELECT token FROM scenario_users WHERE login = 'vera')\n) AS result",
+      "result": [
+        [
+          {
+            "message": "Вы вышли из системы"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT jsonb_build_object(\n    'login_after_logout', schnapsen.check_token(\n        (SELECT token FROM scenario_users WH",
+      "result": [
+        [
+          {
+            "login_after_logout": null
+          }
+        ]
+      ]
+    },
+    {
+      "query": "UPDATE scenario_users\nSET token = (\n    schnapsen.login_user('vera', 'vera_password') ->> 'access_token'\n)\nWHERE login =",
       "result": null
     },
     {
-      "query": "SELECT g.id, g.move_time_limit, g.points_to_win\nFROM schnapsen.Games g\nWHERE g.id = (SELECT id FROM test_game)",
+      "query": "SELECT schnapsen.get_available_games('invalid-token') AS result",
       "result": [
         [
-          1,
-          60,
-          7
+          {
+            "error": 401,
+            "message": "Невалидный токен"
+          }
         ]
       ]
     },
     {
-      "query": "SELECT schnapsen.join_game(\n    (SELECT token FROM test_tokens WHERE player = 'boris'),\n    (SELECT id FROM test_game)\n)",
+      "query": "SELECT schnapsen.get_available_games(\n    (SELECT token FROM scenario_users WHERE login = 'anna')\n) AS result",
+      "result": [
+        [
+          []
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.create_game(\n    (SELECT token FROM scenario_users WHERE login = 'anna'),\n    0,\n    7\n) AS result",
+      "result": [
+        [
+          {
+            "error": 400,
+            "message": "Лимит времени хода должен быть положительным"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.create_game(\n    (SELECT token FROM scenario_users WHERE login = 'anna'),\n    60,\n    0\n) AS result",
+      "result": [
+        [
+          {
+            "error": 400,
+            "message": "Количество очков должно быть от 1 до 7"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "WITH response AS MATERIALIZED (\n    SELECT schnapsen.create_game(\n        (SELECT token FROM scenario_users WHERE login ",
+      "result": [
+        [
+          {
+            "status": "создана",
+            "game_id": 1,
+            "player_id": 1
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT jsonb_build_object(\n    'result', schnapsen.get_available_games(\n        (SELECT token FROM scenario_users WHERE ",
+      "result": [
+        [
+          {
+            "result": [
+              {
+                "game_id": 1,
+                "players": [
+                  {
+                    "login": "anna",
+                    "player_id": 1,
+                    "seat_number": 1
+                  }
+                ],
+                "players_count": 1,
+                "points_to_win": 1,
+                "move_time_limit": 60
+              }
+            ],
+            "one_open_room": true
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.join_game(\n    (SELECT token FROM scenario_users WHERE login = 'boris'),\n    2147483647\n) AS result",
+      "result": [
+        [
+          {
+            "error": 404,
+            "message": "Игра не найдена"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.get_game_state(\n    (SELECT token FROM scenario_users WHERE login = 'vera'),\n    (SELECT game_id FROM s",
+      "result": [
+        [
+          {
+            "error": 403,
+            "message": "Вы не участник этой игры"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.join_game(\n    (SELECT token FROM scenario_users WHERE login = 'boris'),\n    (SELECT game_id FROM scena",
       "result": [
         [
           {
@@ -158,277 +328,77 @@
       ]
     },
     {
-      "query": "SELECT p.id AS player_id, p.login, p.seat_number, p.round_score\nFROM schnapsen.Players p\nWHERE p.game_id = (SELECT id FR",
+      "query": "SELECT schnapsen.join_game(\n    (SELECT token FROM scenario_users WHERE login = 'boris'),\n    (SELECT game_id FROM scena",
       "result": [
         [
-          1,
-          "anna",
-          1,
-          0
-        ],
-        [
-          2,
-          "boris",
-          2,
-          0
+          {
+            "error": 409,
+            "message": "Вы уже в этой игре"
+          }
         ]
       ]
     },
     {
-      "query": "SELECT r.id AS round_id, r.round_number, r.trump_suit, r.game_id\nFROM schnapsen.Rounds r\nWHERE r.game_id = (SELECT id FR",
+      "query": "SELECT jsonb_build_object(\n    'result', schnapsen.get_available_games(\n        (SELECT token FROM scenario_users WHERE ",
       "result": [
         [
-          1,
-          1,
-          "hearts",
-          1
+          {
+            "result": [],
+            "no_full_rooms": true
+          }
         ]
       ]
     },
     {
-      "query": "SELECT c.id, c.suit, c.rank, r.points\nFROM schnapsen.Cards c\nJOIN schnapsen.Ranks r ON r.rank = c.rank\nWHERE c.game_id =",
+      "query": "SELECT jsonb_build_object(\n    'players', (\n        SELECT jsonb_agg(\n            jsonb_build_object(\n                'i",
       "result": [
         [
-          1,
-          "spades",
-          "9",
-          0
-        ],
-        [
-          2,
-          "spades",
-          "J",
-          2
-        ],
-        [
-          3,
-          "spades",
-          "Q",
-          3
-        ],
-        [
-          4,
-          "spades",
-          "K",
-          4
-        ],
-        [
-          5,
-          "spades",
-          "10",
-          10
-        ],
-        [
-          6,
-          "spades",
-          "A",
-          11
-        ],
-        [
-          7,
-          "hearts",
-          "9",
-          0
-        ],
-        [
-          8,
-          "hearts",
-          "J",
-          2
-        ],
-        [
-          9,
-          "hearts",
-          "Q",
-          3
-        ],
-        [
-          10,
-          "hearts",
-          "K",
-          4
-        ],
-        [
-          11,
-          "hearts",
-          "10",
-          10
-        ],
-        [
-          12,
-          "hearts",
-          "A",
-          11
-        ],
-        [
-          13,
-          "diamonds",
-          "9",
-          0
-        ],
-        [
-          14,
-          "diamonds",
-          "J",
-          2
-        ],
-        [
-          15,
-          "diamonds",
-          "Q",
-          3
-        ],
-        [
-          16,
-          "diamonds",
-          "K",
-          4
-        ],
-        [
-          17,
-          "diamonds",
-          "10",
-          10
-        ],
-        [
-          18,
-          "diamonds",
-          "A",
-          11
-        ],
-        [
-          19,
-          "clubs",
-          "9",
-          0
-        ],
-        [
-          20,
-          "clubs",
-          "J",
-          2
-        ],
-        [
-          21,
-          "clubs",
-          "Q",
-          3
-        ],
-        [
-          22,
-          "clubs",
-          "K",
-          4
-        ],
-        [
-          23,
-          "clubs",
-          "10",
-          10
-        ],
-        [
-          24,
-          "clubs",
-          "A",
-          11
+          {
+            "rounds": 1,
+            "players": [
+              {
+                "id": 1,
+                "login": "anna",
+                "round_score": 0,
+                "seat_number": 1
+              },
+              {
+                "id": 2,
+                "login": "boris",
+                "round_score": 0,
+                "seat_number": 2
+              }
+            ],
+            "cards_total": 24,
+            "cards_in_hands": 12
+          }
         ]
       ]
     },
     {
-      "query": "SELECT p.login, c.id AS card_id, c.suit, c.rank, r.points\nFROM schnapsen.Cards_in_hand h\nJOIN schnapsen.Players p ON p.i",
-      "result": [
-        [
-          "anna",
-          1,
-          "spades",
-          "9",
-          0
-        ],
-        [
-          "anna",
-          2,
-          "spades",
-          "J",
-          2
-        ],
-        [
-          "anna",
-          3,
-          "spades",
-          "Q",
-          3
-        ],
-        [
-          "anna",
-          4,
-          "spades",
-          "K",
-          4
-        ],
-        [
-          "anna",
-          5,
-          "spades",
-          "10",
-          10
-        ],
-        [
-          "anna",
-          6,
-          "spades",
-          "A",
-          11
-        ],
-        [
-          "boris",
-          7,
-          "hearts",
-          "9",
-          0
-        ],
-        [
-          "boris",
-          8,
-          "hearts",
-          "J",
-          2
-        ],
-        [
-          "boris",
-          9,
-          "hearts",
-          "Q",
-          3
-        ],
-        [
-          "boris",
-          10,
-          "hearts",
-          "K",
-          4
-        ],
-        [
-          "boris",
-          11,
-          "hearts",
-          "10",
-          10
-        ],
-        [
-          "boris",
-          12,
-          "hearts",
-          "A",
-          11
-        ]
-      ]
-    },
-    {
-      "query": "SELECT schnapsen.get_game_state(\n    (SELECT token FROM test_tokens WHERE player = 'anna'),\n    (SELECT id FROM test_gam",
+      "query": "SELECT schnapsen.get_game_state(\n    (SELECT token FROM scenario_users WHERE login = 'anna'),\n    (SELECT game_id FROM s",
       "result": [
         [
           {
             "game_id": 1,
+            "players": [
+              {
+                "login": "anna",
+                "player_id": 1,
+                "rounds_won": 0,
+                "cards_count": 6,
+                "round_score": 0,
+                "seat_number": 1
+              },
+              {
+                "login": "boris",
+                "player_id": 2,
+                "rounds_won": 0,
+                "cards_count": 6,
+                "round_score": 0,
+                "seat_number": 2
+              }
+            ],
             "my_cards": [
               {
                 "rank": "9",
@@ -470,17 +440,41 @@
             "my_score": 0,
             "round_id": 1,
             "trump_suit": "hearts",
-            "round_number": 1
+            "my_player_id": 1,
+            "round_number": 1,
+            "current_trick": null,
+            "points_to_win": 1,
+            "move_time_limit": 60,
+            "last_completed_trick": null,
+            "round_winner_player_id": null
           }
         ]
       ]
     },
     {
-      "query": "SELECT schnapsen.get_game_state(\n    (SELECT token FROM test_tokens WHERE player = 'boris'),\n    (SELECT id FROM test_ga",
+      "query": "SELECT schnapsen.get_game_state(\n    (SELECT token FROM scenario_users WHERE login = 'boris'),\n    (SELECT game_id FROM ",
       "result": [
         [
           {
             "game_id": 1,
+            "players": [
+              {
+                "login": "anna",
+                "player_id": 1,
+                "rounds_won": 0,
+                "cards_count": 6,
+                "round_score": 0,
+                "seat_number": 1
+              },
+              {
+                "login": "boris",
+                "player_id": 2,
+                "rounds_won": 0,
+                "cards_count": 6,
+                "round_score": 0,
+                "seat_number": 2
+              }
+            ],
             "my_cards": [
               {
                 "rank": "9",
@@ -522,21 +516,65 @@
             "my_score": 0,
             "round_id": 1,
             "trump_suit": "hearts",
-            "round_number": 1
+            "my_player_id": 2,
+            "round_number": 1,
+            "current_trick": null,
+            "points_to_win": 1,
+            "move_time_limit": 60,
+            "last_completed_trick": null,
+            "round_winner_player_id": null
           }
         ]
       ]
     },
     {
-      "query": "INSERT INTO test_cards(player, card_id)\nSELECT 'anna', min(h.card_id)\nFROM schnapsen.Cards_in_hand h\nJOIN schnapsen.Play",
+      "query": "WITH response AS MATERIALIZED (\n    SELECT schnapsen.get_game_state(\n        'invalid-token',\n        (SELECT game_id FR",
+      "result": [
+        [
+          {
+            "passed": true,
+            "result": {
+              "error": 401,
+              "message": "Невалидный токен"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "query": "INSERT INTO scenario_cards(player_login, first_card_id, king_card_id, queen_card_id)\nSELECT\n    player.login,\n    (\n    ",
       "result": null
     },
     {
-      "query": "INSERT INTO test_cards(player, card_id)\nSELECT 'boris', min(h.card_id)\nFROM schnapsen.Cards_in_hand h\nJOIN schnapsen.Pla",
-      "result": null
+      "query": "SELECT * FROM scenario_cards ORDER BY player_login",
+      "result": [
+        [
+          "anna",
+          1,
+          4,
+          3
+        ],
+        [
+          "boris",
+          7,
+          10,
+          9
+        ]
+      ]
     },
     {
-      "query": "SELECT schnapsen.play_card(\n    (SELECT token FROM test_tokens WHERE player = 'anna'),\n    (SELECT id FROM test_game),\n ",
+      "query": "SELECT schnapsen.play_card(\n    (SELECT token FROM scenario_users WHERE login = 'boris'),\n    (SELECT game_id FROM scena",
+      "result": [
+        [
+          {
+            "error": 409,
+            "message": "Сейчас не ваш ход"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.play_card(\n    (SELECT token FROM scenario_users WHERE login = 'anna'),\n    (SELECT game_id FROM scenar",
       "result": [
         [
           {
@@ -547,240 +585,219 @@
       ]
     },
     {
-      "query": "SELECT schnapsen.play_card(\n    (SELECT token FROM test_tokens WHERE player = 'boris'),\n    (SELECT id FROM test_game),\n",
+      "query": "SELECT schnapsen.play_card(\n    (SELECT token FROM scenario_users WHERE login = 'anna'),\n    (SELECT game_id FROM scenar",
+      "result": [
+        [
+          {
+            "error": 409,
+            "message": "Сейчас не ваш ход"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.play_card(\n    (SELECT token FROM scenario_users WHERE login = 'boris'),\n    (SELECT game_id FROM scena",
       "result": [
         [
           {
             "points": 0,
             "status": "trick_completed",
-            "winner_player_id": 1
+            "winner_player_id": 2
           }
         ]
       ]
     },
     {
-      "query": "SELECT m.id, p.login, m.start_time\nFROM schnapsen.Moves m\nJOIN schnapsen.Players p ON p.id = m.player_id\nWHERE p.game_id",
-      "result": [
-        [
-          1,
-          "anna",
-          "2026-11-25 21:22:05.783125"
-        ],
-        [
-          2,
-          "boris",
-          "2026-11-25 21:22:05.783125"
-        ]
-      ]
-    },
-    {
-      "query": "SELECT t.id AS trick_id, t.round_id, winner.login AS winner,\n       c.suit, c.rank\nFROM schnapsen.Tricks t\nJOIN schnapse",
-      "result": [
-        [
-          1,
-          1,
-          "anna",
-          "spades",
-          "9"
-        ],
-        [
-          1,
-          1,
-          "anna",
-          "hearts",
-          "9"
-        ]
-      ]
-    },
-    {
-      "query": "SELECT p.login, p.round_score\nFROM schnapsen.Players p\nWHERE p.game_id = (SELECT id FROM test_game)\nORDER BY p.seat_numb",
-      "result": [
-        [
-          "anna",
-          0
-        ],
-        [
-          "boris",
-          0
-        ]
-      ]
-    },
-    {
-      "query": "SELECT schnapsen.declare_marriage(\n    (SELECT token FROM test_tokens WHERE player = 'anna'),\n    (SELECT id FROM test_g",
+      "query": "SELECT jsonb_build_object(\n    'tricks', (\n        SELECT jsonb_agg(\n            jsonb_build_object(\n                'tr",
       "result": [
         [
           {
-            "status": "marriage_declared",
-            "bonus_points": 20
+            "tricks": [
+              {
+                "cards": [
+                  1,
+                  7
+                ],
+                "trick_id": 1,
+                "winner_id": 2
+              }
+            ],
+            "players": [
+              {
+                "login": "anna",
+                "round_score": 0
+              },
+              {
+                "login": "boris",
+                "round_score": 0
+              }
+            ]
           }
         ]
       ]
     },
     {
-      "query": "SELECT d.round_id, p.login, d.point_declared\nFROM schnapsen.Schnapsen_declarations d\nJOIN schnapsen.Players p ON p.id = ",
-      "result": [
-        [
-          1,
-          "anna",
-          20
-        ]
-      ]
-    },
-    {
-      "query": "SELECT schnapsen.declare_schnapsen(\n    (SELECT token FROM test_tokens WHERE player = 'anna'),\n    (SELECT id FROM test_",
+      "query": "SELECT jsonb_build_object(\n    'anna_king', (SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna'),\n    '",
       "result": [
         [
           {
-            "score": 0,
-            "status": "false_schnapsen"
+            "anna_king": 4,
+            "anna_queen": 3,
+            "anna_king_in_hand": true,
+            "anna_queen_in_hand": true
           }
         ]
       ]
     },
     {
-      "query": "SELECT * FROM schnapsen.Games\nWHERE id = (SELECT id FROM test_game)",
-      "result": [
-        [
-          1,
-          60,
-          7
-        ]
-      ]
-    },
-    {
-      "query": "SELECT p.login, p.seat_number, p.round_score\nFROM schnapsen.Players p\nWHERE p.game_id = (SELECT id FROM test_game)\nORDER",
-      "result": [
-        [
-          "anna",
-          1,
-          0
-        ],
-        [
-          "boris",
-          2,
-          0
-        ]
-      ]
-    },
-    {
-      "query": "SELECT * FROM schnapsen.Rounds\nWHERE game_id = (SELECT id FROM test_game)\nORDER BY round_number",
-      "result": [
-        [
-          1,
-          1,
-          "hearts",
-          1
-        ]
-      ]
-    },
-    {
-      "query": "SELECT * FROM schnapsen.Cards_in_hand\nORDER BY player_id, card_id",
-      "result": [
-        [
-          2,
-          1
-        ],
-        [
-          3,
-          1
-        ],
-        [
-          4,
-          1
-        ],
-        [
-          5,
-          1
-        ],
-        [
-          6,
-          1
-        ],
-        [
-          8,
-          2
-        ],
-        [
-          9,
-          2
-        ],
-        [
-          10,
-          2
-        ],
-        [
-          11,
-          2
-        ],
-        [
-          12,
-          2
-        ]
-      ]
-    },
-    {
-      "query": "SELECT * FROM schnapsen.Cards_in_trick\nORDER BY trick_id, card_id",
-      "result": [
-        [
-          1,
-          1
-        ],
-        [
-          7,
-          1
-        ]
-      ]
-    },
-    {
-      "query": "SELECT * FROM schnapsen.Tricks\nORDER BY id",
-      "result": [
-        [
-          1,
-          1,
-          1
-        ]
-      ]
-    },
-    {
-      "query": "SELECT schnapsen.leave_game(\n    (SELECT token FROM test_tokens WHERE player = 'boris'),\n    (SELECT id FROM test_game)\n",
+      "query": "SELECT schnapsen.declare_marriage(\n    (SELECT token FROM scenario_users WHERE login = 'anna'),\n    (SELECT game_id FROM",
       "result": [
         [
           {
-            "message": "Вы вышли из игры"
+            "error": 409,
+            "message": "Сейчас не ваш ход"
           }
         ]
       ]
     },
     {
-      "query": "SELECT schnapsen.logout_user(\n    (SELECT token FROM test_tokens WHERE player = 'anna')\n) AS anna_logout",
+      "query": "SELECT jsonb_build_object(\n    'declarations', (SELECT count(*) FROM Schnapsen_declarations),\n    'cards_in_tricks', (\n ",
       "result": [
         [
           {
-            "message": "Вы вышли из системы"
+            "declarations": 0,
+            "cards_in_tricks": 2
           }
         ]
       ]
     },
     {
-      "query": "SELECT schnapsen.logout_user(\n    (SELECT token FROM test_tokens WHERE player = 'boris')\n) AS boris_logout",
+      "query": "SELECT schnapsen.declare_marriage(\n    (SELECT token FROM scenario_users WHERE login = 'anna'),\n    (SELECT game_id FROM",
       "result": [
         [
           {
-            "message": "Вы вышли из системы"
+            "error": 409,
+            "message": "Сейчас не ваш ход"
           }
         ]
       ]
     },
     {
-      "query": "DROP TABLE test_cards",
-      "result": null
+      "query": "SELECT schnapsen.declare_schnapsen(\n    (SELECT token FROM scenario_users WHERE login = 'anna'),\n    (SELECT game_id FRO",
+      "result": [
+        [
+          {
+            "error": 409,
+            "message": "Шнапс можно объявить только после своей взятки"
+          }
+        ]
+      ]
     },
     {
-      "query": "DROP TABLE test_tokens",
-      "result": null
+      "query": "SELECT schnapsen.play_card(\n    (SELECT token FROM scenario_users WHERE login = 'boris'),\n    (SELECT game_id FROM scena",
+      "result": [
+        [
+          {
+            "error": 400,
+            "message": "Этой карты нет на руке игрока"
+          }
+        ]
+      ]
     },
     {
-      "query": "DROP TABLE test_game",
+      "query": "SELECT jsonb_build_object(\n    'join', schnapsen.join_game(\n        (SELECT token FROM scenario_users WHERE login = 'ver",
+      "result": [
+        [
+          {
+            "join": {
+              "error": 404,
+              "message": "Игра не найдена"
+            },
+            "state": {
+              "error": 404,
+              "message": "Игра не найдена"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "query": "WITH response AS MATERIALIZED (\n    SELECT schnapsen.create_game(\n        (SELECT token FROM scenario_users WHERE login ",
+      "result": [
+        [
+          {
+            "status": "создана",
+            "game_id": 2,
+            "player_id": 3
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.leave_game(\n    (SELECT token FROM scenario_users WHERE login = 'vera'),\n    (SELECT game_id FROM scena",
+      "result": [
+        [
+          {
+            "status": "room_left",
+            "message": "Вы вышли из комнаты"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT jsonb_build_object(\n    'players_count', (\n        SELECT count(*)\n        FROM Players\n        WHERE game_id = (",
+      "result": [
+        [
+          {
+            "lobby": [],
+            "players_count": 0
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT jsonb_build_object(\n    'games', (SELECT count(*) FROM Games),\n    'players', (SELECT count(*) FROM Players),\n   ",
+      "result": [
+        [
+          {
+            "games": 2,
+            "moves": 2,
+            "rounds": 1,
+            "tricks": 2,
+            "players": 2,
+            "declarations": 0,
+            "round_winners": 0,
+            "cards_in_hands": 12,
+            "cards_in_tricks": 2
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT schnapsen.logout_all_devices(\n    (SELECT token FROM scenario_users WHERE login = 'anna')\n) AS result",
+      "result": [
+        [
+          {
+            "message": "Вы вышли из системы на всех устройствах"
+          }
+        ]
+      ]
+    },
+    {
+      "query": "SELECT jsonb_build_object(\n    'anna_tokens', (\n        SELECT count(*) FROM Tokens WHERE login = 'anna'\n    ),\n    'old",
+      "result": [
+        [
+          {
+            "anna_tokens": 0,
+            "games_remain": 2,
+            "rounds_remain": 1,
+            "old_token_rejected": true
+          }
+        ]
+      ]
+    },
+    {
+      "query": "COMMIT",
       "result": null
     }
   ]

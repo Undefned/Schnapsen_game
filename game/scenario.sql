@@ -112,12 +112,13 @@ SELECT response.result
 FROM response
 CROSS JOIN saved;
 
--- Шаг 009. Проверяем пользователей и хеширование паролей.
+-- Шаг 009. Проверяем пользователей и bcrypt-хеширование паролей.
 SELECT jsonb_agg(
     jsonb_build_object(
         'login', login,
         'name', name,
-        'password_hash_length', length(password)
+        'password_hash_length', length(password),
+        'bcrypt_hash', length(password) BETWEEN 50 AND 100
     )
     ORDER BY login
 ) AS result
@@ -200,8 +201,15 @@ FROM response
 CROSS JOIN saved;
 
 -- Шаг 026. Комната появляется в лобби с одним игроком.
-SELECT schnapsen.get_available_games(
-    (SELECT token FROM scenario_users WHERE login = 'anna')
+SELECT jsonb_build_object(
+    'result', schnapsen.get_available_games(
+        (SELECT token FROM scenario_users WHERE login = 'anna')
+    ),
+    'one_open_room', (
+        SELECT jsonb_array_length(schnapsen.get_available_games(
+            (SELECT token FROM scenario_users WHERE login = 'anna')
+        )) = 1
+    )
 ) AS result;
 
 -- Шаг 027. Вход в несуществующую комнату.
@@ -212,7 +220,7 @@ SELECT schnapsen.join_game(
 ) AS result;
 
 -- Шаг 028. Наблюдатель не может получить состояние чужой комнаты.
--- Ожидаем ошибку 404.
+-- Ожидаем ошибку 403.
 SELECT schnapsen.get_game_state(
     (SELECT token FROM scenario_users WHERE login = 'vera'),
     (SELECT game_id FROM scenario_games WHERE name = 'main')
@@ -231,9 +239,20 @@ SELECT schnapsen.join_game(
     (SELECT game_id FROM scenario_games WHERE name = 'main')
 ) AS result;
 
--- Шаг 031. После автостарта комната исчезает из списка заполненных комнат.
-SELECT schnapsen.get_available_games(
-    (SELECT token FROM scenario_users WHERE login = 'anna')
+-- Шаг 031. После автостарта заполненная комната исчезает из лобби.
+SELECT jsonb_build_object(
+    'result', schnapsen.get_available_games(
+        (SELECT token FROM scenario_users WHERE login = 'anna')
+    ),
+    'no_full_rooms', NOT EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(schnapsen.get_available_games(
+            (SELECT token FROM scenario_users WHERE login = 'anna')
+        )) room
+        WHERE (room ->> 'game_id')::INT = (
+            SELECT game_id FROM scenario_games WHERE name = 'main'
+        )
+    )
 ) AS result;
 
 -- Шаг 032. Проверяем участников, раунд и раздачу.
@@ -286,11 +305,18 @@ SELECT schnapsen.get_game_state(
 ) AS result;
 
 -- Шаг 048. Неверный токен не получает состояние.
--- Ожидаем ошибку 404/401 согласно текущей функции.
-SELECT schnapsen.get_game_state(
-    'invalid-token',
-    (SELECT game_id FROM scenario_games WHERE name = 'main')
-) AS result;
+-- Ожидаем ошибку 401.
+WITH response AS MATERIALIZED (
+    SELECT schnapsen.get_game_state(
+        'invalid-token',
+        (SELECT game_id FROM scenario_games WHERE name = 'main')
+    ) AS result
+)
+SELECT jsonb_build_object(
+    'result', result,
+    'passed', result ->> 'error' = '401'
+)
+FROM response;
 
 -- Шаг 049. Сохраняем реальные карты для детерминированных ходов.
 INSERT INTO scenario_cards(player_login, first_card_id, king_card_id, queen_card_id)
@@ -529,6 +555,12 @@ SELECT schnapsen.logout_all_devices(
 SELECT jsonb_build_object(
     'anna_tokens', (
         SELECT count(*) FROM Tokens WHERE login = 'anna'
+    ),
+    'old_token_rejected', (
+        schnapsen.get_game_state(
+            (SELECT token FROM scenario_users WHERE login = 'anna'),
+            (SELECT game_id FROM scenario_games WHERE name = 'main')
+        ) ->> 'error' = '401'
     ),
     'games_remain', (SELECT count(*) FROM Games),
     'rounds_remain', (SELECT count(*) FROM Rounds)

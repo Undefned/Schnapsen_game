@@ -23,7 +23,7 @@ BEGIN
     END IF;
 
     INSERT INTO Users (login, password, name)
-    VALUES (p_login, md5(p_password), p_login);
+    VALUES (p_login, public.crypt(p_password, public.gen_salt('bf')), p_login);
 
     RETURN generate_tokens(p_login);
 END

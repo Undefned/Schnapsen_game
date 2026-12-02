@@ -38,8 +38,20 @@ BEGIN
         RETURN jsonb_build_object('error', 401, 'message', 'Невалидный токен');
     END IF;
 
+    IF NOT EXISTS (
+        SELECT 1
+        FROM Games
+        WHERE id = p_game_id
+    ) THEN
+        RETURN jsonb_build_object('error', 404, 'message', 'Игра не найдена');
+    END IF;
+
+    IF v_player_id IS NULL THEN
+        RETURN jsonb_build_object('error', 403, 'message', 'Вы не участник этой игры');
+    END IF;
+
     -- если игрок или раунд не найдены - 404
-    IF v_player_id IS NULL OR v_current_round.id IS NULL THEN
+    IF v_current_round.id IS NULL THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра или игрок не найдены');
     END IF;
 

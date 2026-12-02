@@ -53,7 +53,7 @@ BEGIN
         SELECT count(*)
         FROM Players player
         WHERE player.game_id = game.id
-    ) < 2;
+    ) = 1;
 
     RETURN available_games;
 END
