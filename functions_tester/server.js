@@ -1,0 +1,217 @@
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const { Pool } = require("pg");
+
+const ROOT = __dirname;
+const PORT = Number(process.env.APP_PORT || 3000);
+const descriptions = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "function-descriptions.json"), "utf8")
+);
+
+const pool = new Pool({
+  host: process.env.PGHOST || "127.0.0.1",
+  port: Number(process.env.PGPORT || 55432),
+  database: process.env.PGDATABASE || "schnapsen_66",
+  user: process.env.PGUSER || "gameuser",
+  password: process.env.PGPASSWORD || "schnapsen_demo",
+  application_name: "schnapsen-local-function-console",
+  max: 4,
+  connectionTimeoutMillis: 5000,
+});
+
+const staticFiles = {
+  "/": ["index.html", "text/html; charset=utf-8"],
+  "/app.css": ["app.css", "text/css; charset=utf-8"],
+  "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+};
+
+function pgArray(value) {
+  if (Array.isArray(value)) return value;
+  if (value === null || value === undefined || value === "{}") return [];
+  if (typeof value === "string") {
+    return value
+      .replace(/^\{/, "")
+      .replace(/\}$/, "")
+      .split(",")
+      .map((item) => item.replace(/^"|"$/g, ""))
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function sendJson(response, status, value) {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  response.end(JSON.stringify(value));
+}
+
+function readJson(request) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", (chunk) => {
+      body += chunk;
+      if (body.length > 64 * 1024) {
+        reject(new Error("Request body is too large"));
+        request.destroy();
+      }
+    });
+    request.on("end", () => {
+      try {
+        resolve(JSON.parse(body || "{}"));
+      } catch {
+        reject(new Error("Request body must be valid JSON"));
+      }
+    });
+    request.on("error", reject);
+  });
+}
+
+async function getFunctions() {
+  const result = await pool.query(`
+    SELECT
+      p.proname AS name,
+      pg_get_function_identity_arguments(p.oid) AS identity_arguments,
+      pg_get_function_result(p.oid) AS return_type,
+      COALESCE(p.proargnames, ARRAY[]::TEXT[]) AS argument_names,
+      COALESCE(p.proargmodes, ARRAY[]::"char"[]) AS argument_modes,
+      p.pronargs AS argument_count
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'schnapsen'
+      AND p.prokind = 'f'
+    ORDER BY p.proname, pg_get_function_identity_arguments(p.oid)
+  `);
+
+  return result.rows.filter((row) => Object.prototype.hasOwnProperty.call(descriptions, row.name)).map((row) => {
+    const inputIndexes = [];
+    const modes = pgArray(row.argument_modes);
+    const argumentNamesFromDatabase = pgArray(row.argument_names);
+    if (modes.length === 0) {
+      for (let index = 0; index < row.argument_count; index += 1) inputIndexes.push(index);
+    } else {
+      modes.forEach((mode, index) => {
+        if (mode === "i" || mode === "b" || mode === "v") inputIndexes.push(index);
+      });
+    }
+
+    const argumentNames = inputIndexes.map((index, argumentIndex) =>
+      argumentNamesFromDatabase[index] || `arg${argumentIndex + 1}`
+    );
+    const description = descriptions[row.name] || {};
+
+    return {
+      name: row.name,
+      signature: `schnapsen.${row.name}(${row.identity_arguments})`,
+      identityArguments: row.identity_arguments,
+      returnType: row.return_type,
+      argumentNames,
+      argumentCount: argumentNames.length,
+      title: description.title || row.name,
+      description: description.description || "Описание для этой функции ещё не добавлено.",
+      examples: description.examples || [],
+      mutates: description.mutates !== false,
+    };
+  });
+}
+
+async function executeFunction(body) {
+  const name = body?.name;
+  const args = body?.args;
+  if (typeof name !== "string" || !/^[a-z_][a-z0-9_]*$/.test(name)) {
+    throw Object.assign(new Error("Invalid function name"), { status: 400 });
+  }
+  if (!Object.prototype.hasOwnProperty.call(descriptions, name)) {
+    throw Object.assign(new Error("Function is not available in this console"), { status: 404 });
+  }
+  if (!Array.isArray(args) || args.length > 32) {
+    throw Object.assign(new Error("Arguments must be an array"), { status: 400 });
+  }
+
+  const signatures = await pool.query(`
+    SELECT p.oid, p.pronargs, pg_get_function_identity_arguments(p.oid) AS identity_arguments
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'schnapsen'
+      AND p.proname = $1
+      AND p.prokind = 'f'
+      AND p.pronargs = $2
+    ORDER BY p.oid
+  `, [name, args.length]);
+
+  if (signatures.rowCount === 0) {
+    throw Object.assign(new Error("Function or argument count not found"), { status: 404 });
+  }
+  if (signatures.rowCount > 1) {
+    throw Object.assign(new Error("Overloaded function is ambiguous; select an exact signature"), { status: 409 });
+  }
+
+  const placeholders = args.map((_, index) => `$${index + 1}`).join(", ");
+  const query = `SELECT schnapsen.${name}(${placeholders}) AS result`;
+  const result = await pool.query(query, args);
+  return {
+    query,
+    result: result.rows[0]?.result ?? null,
+    rowCount: result.rowCount,
+  };
+}
+
+const server = http.createServer(async (request, response) => {
+  const url = new URL(request.url, `http://${request.headers.host || "127.0.0.1"}`);
+
+  if (request.method === "GET" && url.pathname === "/api/health") {
+    try {
+      const result = await pool.query("SELECT current_database() AS database, current_user AS user");
+      return sendJson(response, 200, { ok: true, ...result.rows[0] });
+    } catch (error) {
+      return sendJson(response, 503, { ok: false, error: error.message });
+    }
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/functions") {
+    try {
+      return sendJson(response, 200, { functions: await getFunctions() });
+    } catch (error) {
+      return sendJson(response, 503, { error: error.message });
+    }
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/execute") {
+    try {
+      const body = await readJson(request);
+      return sendJson(response, 200, await executeFunction(body));
+    } catch (error) {
+      return sendJson(response, error.status || 400, { error: error.message });
+    }
+  }
+
+  const staticFile = staticFiles[url.pathname];
+  if (request.method === "GET" && staticFile) {
+    const [filename, contentType] = staticFile;
+    response.writeHead(200, {
+      "Content-Type": contentType,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    return fs.createReadStream(path.join(ROOT, "web", filename)).pipe(response);
+  }
+
+  return sendJson(response, 404, { error: "Not found" });
+});
+
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`Schnapsen function console: http://127.0.0.1:${PORT}`);
+  console.log("Bound to localhost only. PostgreSQL credentials stay in this process.");
+});
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, async () => {
+    server.close();
+    await pool.end();
+    process.exit(0);
+  });
+}

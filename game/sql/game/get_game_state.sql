@@ -18,6 +18,9 @@ DECLARE
     v_last_trick_id INT;
     v_last_trick_card_count INT;
     v_last_trick_winner_id INT;
+    v_marriage_pending BOOLEAN := FALSE;
+    v_move_started_at TIMESTAMP;
+    v_timeout_result JSONB;
 BEGIN
     -- проверяем токен и получаем логин
     v_user_login := check_token(p_access_token);
@@ -92,20 +95,7 @@ BEGIN
     INTO v_players_state
     FROM Players pl WHERE pl.game_id = p_game_id;
 
-    -- текущая (незавершённая) взятка: в ней меньше двух карт
-    SELECT jsonb_build_object(
-        'trick_id', t.id,
-        'cards', COALESCE((SELECT jsonb_agg(jsonb_build_object(
-            'card_id', c.id, 'rank', c.rank, 'suit', c.suit, 'points', rk.points
-        ) ORDER BY c.id) FROM Cards_in_trick ct
-        JOIN Cards c ON c.id = ct.card_id
-        JOIN Ranks rk ON rk.rank = c.rank
-        WHERE ct.trick_id = t.id), '[]'::jsonb)
-    ) INTO v_current_trick
-    FROM Tricks t WHERE t.round_id = v_current_round.id
-      AND (SELECT count(*) FROM Cards_in_trick ct WHERE ct.trick_id = t.id) = 1
-    ORDER BY t.id DESC LIMIT 1;
-
+    -- Последняя взятка и её размер нужны для определения очереди.
     SELECT trick.id, count(trick_card.card_id), trick.winner_id
     INTO v_last_trick_id, v_last_trick_card_count, v_last_trick_winner_id
     FROM Tricks trick
@@ -115,13 +105,45 @@ BEGIN
     ORDER BY trick.id DESC
     LIMIT 1;
 
+    -- Две карты плюс сохранённая декларация означают марьяж,
+    -- который ждёт ответ третьей картой.
+    v_marriage_pending := v_last_trick_id IS NOT NULL
+        AND v_last_trick_card_count = 2
+        AND EXISTS (
+            SELECT 1
+            FROM Schnapsen_declarations declaration
+            WHERE declaration.round_id = v_current_round.id
+        );
+
+    -- Незавершённая обычная взятка содержит одну карту;
+    -- незавершённая взятка с марьяжем содержит две.
+    SELECT jsonb_build_object(
+        'trick_id', t.id,
+        'is_marriage', v_marriage_pending,
+        'cards', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'card_id', c.id, 'rank', c.rank, 'suit', c.suit, 'points', rk.points
+        ) ORDER BY c.id) FROM Cards_in_trick ct
+        JOIN Cards c ON c.id = ct.card_id
+        JOIN Ranks rk ON rk.rank = c.rank
+        WHERE ct.trick_id = t.id), '[]'::jsonb)
+    ) INTO v_current_trick
+    FROM Tricks t WHERE t.round_id = v_current_round.id
+      AND (
+          (SELECT count(*) FROM Cards_in_trick ct WHERE ct.trick_id = t.id) = 1
+          OR (
+              t.id = v_last_trick_id
+              AND v_marriage_pending
+          )
+      )
+    ORDER BY t.id DESC LIMIT 1;
+
     IF v_last_trick_id IS NULL THEN
         SELECT player.id
         INTO v_current_player_id
         FROM Players player
         WHERE player.game_id = p_game_id
           AND player.seat_number = 1;
-    ELSIF v_last_trick_card_count = 1 THEN
+    ELSIF v_last_trick_card_count = 1 OR v_marriage_pending THEN
         SELECT opponent.id
         INTO v_current_player_id
         FROM Players first_player
@@ -131,6 +153,24 @@ BEGIN
         WHERE first_player.id = v_last_trick_winner_id;
     ELSE
         v_current_player_id := v_last_trick_winner_id;
+    END IF;
+
+    SELECT move.start_time
+    INTO v_move_started_at
+    FROM Moves move
+    JOIN Players player ON player.id = move.player_id
+    WHERE player.game_id = p_game_id
+    ORDER BY move.id DESC
+    LIMIT 1;
+
+    v_timeout_result := resolve_turn_timeout(p_game_id);
+
+    IF v_timeout_result IS NOT NULL THEN
+        v_current_player_id := NULL;
+        SELECT round_winner.player_id
+        INTO v_last_trick_winner_id
+        FROM Round_winner round_winner
+        WHERE round_winner.round_id = v_current_round.id;
     END IF;
 
     -- последняя завершённая взятка: в ней две или больше карт
@@ -146,6 +186,10 @@ BEGIN
     ) INTO v_last_completed_trick
     FROM Tricks t WHERE t.round_id = v_current_round.id
       AND (SELECT count(*) FROM Cards_in_trick ct WHERE ct.trick_id = t.id) >= 2
+      AND NOT (
+          t.id = v_last_trick_id
+          AND v_marriage_pending
+      )
     ORDER BY t.id DESC LIMIT 1;
 
     -- отдаём полное состояние игры клиенту
@@ -155,6 +199,17 @@ BEGIN
         'round_number', v_current_round.round_number,
         'trump_suit', v_current_round.trump_suit,
         'move_time_limit', (SELECT move_time_limit FROM Games WHERE id = p_game_id),
+        'move_started_at', v_move_started_at,
+        'remaining_seconds', GREATEST(
+            0,
+            CEIL(
+                EXTRACT(EPOCH FROM (
+                    v_move_started_at
+                    + (SELECT move_time_limit FROM Games WHERE id = p_game_id) * INTERVAL '1 second'
+                    - clock_timestamp()
+                ))
+            )::INT
+        ),
         'points_to_win', (SELECT points_to_win FROM Games WHERE id = p_game_id),
         'my_player_id', v_player_id,
         'current_player_id', v_current_player_id,
@@ -167,6 +222,13 @@ BEGIN
             SELECT round_winner.player_id
             FROM Round_winner round_winner
             WHERE round_winner.round_id = v_current_round.id
+        ),
+        'status', CASE WHEN v_timeout_result IS NULL THEN 'in_progress' ELSE v_timeout_result ->> 'status' END,
+        'end_reason', v_timeout_result ->> 'reason',
+        'timed_out_player_id', (v_timeout_result ->> 'timed_out_player_id')::INT,
+        'winner_player_id', COALESCE(
+            (v_timeout_result ->> 'winner_player_id')::INT,
+            v_last_trick_winner_id
         )
     );
 END

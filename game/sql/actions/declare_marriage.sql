@@ -19,6 +19,7 @@ DECLARE
     v_card_count INT;
     v_expected_player_id INT;
     v_deck_empty BOOLEAN;
+    v_timeout_result JSONB;
 BEGIN
     PERFORM 1
     FROM Games
@@ -44,7 +45,11 @@ BEGIN
     ORDER BY round_data.round_number DESC
     LIMIT 1;
 
-    IF v_user_login IS NULL OR v_player_id IS NULL OR v_round_id IS NULL THEN
+    IF v_user_login IS NULL THEN
+        RETURN jsonb_build_object('error', 401, 'message', 'Невалидный токен');
+    END IF;
+
+    IF v_player_id IS NULL OR v_round_id IS NULL THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра или игрок не найдены');
     END IF;
 
@@ -54,6 +59,12 @@ BEGIN
         WHERE round_id = v_round_id
     ) THEN
         RETURN jsonb_build_object('error', 409, 'message', 'Раунд уже завершён');
+    END IF;
+
+    v_timeout_result := resolve_turn_timeout(p_game_id);
+
+    IF v_timeout_result IS NOT NULL THEN
+        RETURN v_timeout_result;
     END IF;
 
     IF EXISTS (

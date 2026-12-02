@@ -1,9 +1,26 @@
 # run_scenario.py
-import json, hashlib, psycopg2, re
+import json, hashlib, psycopg2, re, textwrap
 from datetime import datetime, timezone
 
 def sha256(path):
     return hashlib.sha256(open(path, 'rb').read()).hexdigest()
+
+def format_query(statement, width=100):
+    """Return a readable, complete query as a JSON array of display lines."""
+    display_lines = []
+    for source_line in statement.strip().splitlines():
+        source_line = source_line.strip()
+        if not source_line:
+            continue
+        display_lines.extend(textwrap.wrap(
+            source_line,
+            width=width,
+            break_long_words=False,
+            break_on_hyphens=False,
+            replace_whitespace=False,
+            drop_whitespace=True,
+        ) or [source_line])
+    return display_lines
 
 conn = psycopg2.connect(host="127.0.0.1", port=55432,
                         user="gameuser", password="schnapsen_demo",
@@ -26,14 +43,14 @@ try:
             cur.execute(stmt)
             if cur.description:  # был SELECT
                 rows = cur.fetchall()
-                out.append({"query": stmt[:120], "result": rows})
+                out.append({"query": format_query(stmt), "result": rows})
             else:
-                out.append({"query": stmt[:120], "result": None})
+                out.append({"query": format_query(stmt), "result": None})
             cur.execute("RELEASE SAVEPOINT scenario_step")
         except Exception as e:
             cur.execute("ROLLBACK TO SAVEPOINT scenario_step")
             cur.execute("RELEASE SAVEPOINT scenario_step")
-            out.append({"query": stmt[:120], "error": str(e)})
+            out.append({"query": format_query(stmt), "error": str(e)})
     
     conn.commit()  # Коммитим всю транзакцию
 except Exception as e:

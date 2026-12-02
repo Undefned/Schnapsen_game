@@ -502,6 +502,40 @@ SELECT schnapsen.declare_marriage(
     (SELECT queen_card_id FROM scenario_cards WHERE player_login = 'anna')
 ) AS result;
 
+-- Шаг 077a. Если марьяж принят, он остаётся текущей незавершённой взяткой:
+-- в current_trick две карты, is_marriage = true, ходит соперник.
+SELECT jsonb_build_object(
+    'current_trick', state -> 'current_trick',
+    'current_player_id', state ->> 'current_player_id',
+    'marriage_pending', EXISTS (
+        SELECT 1
+        FROM Schnapsen_declarations declaration
+        WHERE declaration.round_id = (state ->> 'round_id')::INT
+    ),
+    'passed', CASE
+        WHEN EXISTS (
+            SELECT 1
+            FROM Schnapsen_declarations declaration
+            WHERE declaration.round_id = (state ->> 'round_id')::INT
+        ) THEN
+            state -> 'current_trick' ->> 'is_marriage' = 'true'
+            AND jsonb_array_length(state -> 'current_trick' -> 'cards') = 2
+            AND (state ->> 'current_player_id')::INT = (
+                SELECT player.id
+                FROM Players player
+                WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+                  AND player.login = 'boris'
+            )
+        ELSE TRUE
+    END
+)
+FROM (
+    SELECT schnapsen.get_game_state(
+        (SELECT token FROM scenario_users WHERE login = 'anna'),
+        (SELECT game_id FROM scenario_games WHERE name = 'main')
+    ) AS state
+) game_state;
+
 -- Шаг 078. Скрытое состояние после попытки марьяжа.
 SELECT jsonb_build_object(
     'declarations', (SELECT count(*) FROM Schnapsen_declarations),
@@ -593,6 +627,57 @@ SELECT jsonb_build_object(
         (SELECT token FROM scenario_users WHERE login = 'anna')
     )
 ) AS result;
+
+-- Отдельная комната для проверки серверного тайм-аута.
+WITH response AS MATERIALIZED (
+    SELECT schnapsen.create_game(
+        (SELECT token FROM scenario_users WHERE login = 'vera'),
+        60,
+        1
+    ) AS result
+), saved AS (
+    INSERT INTO scenario_games(name, game_id)
+    SELECT 'timeout_test', (result ->> 'game_id')::INT
+    FROM response
+    RETURNING name
+)
+SELECT response.result
+FROM response
+CROSS JOIN saved;
+
+SELECT schnapsen.join_game(
+    (SELECT token FROM scenario_users WHERE login = 'boris'),
+    (SELECT game_id FROM scenario_games WHERE name = 'timeout_test')
+) AS timeout_test_started;
+
+-- Имитируем истечение лимита: серверный start_time сдвигается назад.
+UPDATE Moves move
+SET start_time = clock_timestamp() - INTERVAL '61 seconds'
+FROM Players player
+WHERE player.id = move.player_id
+  AND player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'timeout_test');
+
+-- Запрос состояния обнаруживает тайм-аут и записывает технического победителя.
+SELECT schnapsen.get_game_state(
+    (SELECT token FROM scenario_users WHERE login = 'vera'),
+    (SELECT game_id FROM scenario_games WHERE name = 'timeout_test')
+) AS timeout_game_state;
+
+SELECT jsonb_build_object(
+    'round_winner_recorded', EXISTS (
+        SELECT 1
+        FROM Round_winner winner
+        JOIN Rounds round_data ON round_data.id = winner.round_id
+        WHERE round_data.game_id = (SELECT game_id FROM scenario_games WHERE name = 'timeout_test')
+    ),
+    'round_winner_login', (
+        SELECT player.login
+        FROM Round_winner winner
+        JOIN Rounds round_data ON round_data.id = winner.round_id
+        JOIN Players player ON player.id = winner.player_id
+        WHERE round_data.game_id = (SELECT game_id FROM scenario_games WHERE name = 'timeout_test')
+    )
+) AS timeout_result_check;
 
 -- Шаг 134. Прямое состояние основной игры перед завершением сценария.
 SELECT jsonb_build_object(

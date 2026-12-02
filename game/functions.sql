@@ -9,6 +9,7 @@
 \ir sql/auth/logout_all_devices.sql
 \ir sql/game/create_game.sql
 \ir sql/game/get_available_games.sql
+\ir sql/game/resolve_turn_timeout.sql
 \ir sql/game/join_game.sql
 \ir sql/game/start_round.sql
 \ir sql/game/get_game_state.sql

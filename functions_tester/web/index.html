@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Schnapsen · Function Console</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Schnapsen console">
+        <span class="brand-mark">66</span>
+        <span class="brand-copy"><strong>Schnapsen</strong><small>Database console</small></span>
+      </a>
+      <div class="connection-status" id="connectionStatus" role="status">
+        <span class="status-dot"></span><span>Проверяем базу</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar" aria-label="Список функций">
+        <div class="sidebar-heading">
+          <div><p class="eyebrow">Каталог</p><h1>Функции</h1></div>
+          <span class="count-badge" id="functionCount">—</span>
+        </div>
+        <label class="search-box">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="functionSearch" type="search" placeholder="Найти функцию" autocomplete="off">
+          <kbd>/</kbd>
+        </label>
+        <div class="function-list" id="functionList" aria-live="polite">
+          <div class="loading-row">Загружаем каталог…</div>
+        </div>
+        <div class="sidebar-footer">
+          <span class="lock-icon" aria-hidden="true">▣</span>
+          <span>Подключение локальное<br><strong>127.0.0.1 · schnapsen_66</strong></span>
+        </div>
+      </aside>
+
+      <section class="main-panel">
+        <div class="panel-heading">
+          <div class="function-title-wrap">
+            <p class="eyebrow">Вызов базы данных</p>
+            <h2 id="selectedTitle">Выбери функцию</h2>
+          </div>
+          <span class="write-badge hidden" id="mutatingBadge"><span></span>Изменяет данные</span>
+        </div>
+
+        <p class="function-description" id="functionDescription">Выбери функцию слева, чтобы увидеть описание, параметры и пример.</p>
+
+        <section class="call-section" aria-labelledby="parametersHeading">
+          <div class="section-heading">
+            <div><p class="eyebrow">Аргументы</p><h3 id="parametersHeading">Параметры вызова</h3></div>
+            <span class="type-hint">Типы читаются из PostgreSQL</span>
+          </div>
+          <form id="callForm">
+            <div class="parameters" id="parameters">
+              <div class="empty-state">Сначала выбери функцию в каталоге.</div>
+            </div>
+            <div class="preview-block">
+              <div class="preview-heading"><span>Предпросмотр</span><span class="preview-live">● Обновляется автоматически</span></div>
+              <pre id="queryPreview">SELECT schnapsen.<имя_функции>(...);</pre>
+            </div>
+            <div class="form-actions">
+              <p class="save-note"><span aria-hidden="true">ⓘ</span> Вызов отправляется в базу и фиксируется сразу.</p>
+              <button class="submit-button" id="submitButton" type="submit" disabled>
+                <span>Выполнить</span><span class="submit-arrow" aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section class="result-section" aria-labelledby="resultHeading">
+          <div class="section-heading result-heading">
+            <div><p class="eyebrow">Ответ PostgreSQL</p><h3 id="resultHeading">Результат</h3></div>
+            <div class="result-tools">
+              <span class="result-meta" id="resultMeta">Ожидает вызова</span>
+              <button class="icon-button" id="copyResult" type="button" title="Скопировать результат" aria-label="Скопировать результат" disabled>▢</button>
+              <button class="icon-button" id="clearResult" type="button" title="Очистить результат" aria-label="Очистить результат">×</button>
+            </div>
+          </div>
+          <pre class="result-output empty-result" id="resultOutput">Здесь появится JSON-ответ функции.</pre>
+        </section>
+      </section>
+
+      <aside class="reference-panel" aria-label="Пример функции">
+        <div class="reference-heading"><p class="eyebrow">Справка</p><h2>Как вызвать</h2></div>
+        <div class="reference-content" id="referenceContent">
+          <div class="reference-empty">Выбери функцию — покажу сигнатуру, типы аргументов и пример.</div>
+        </div>
+        <div class="reference-footer">
+          <span class="reference-symbol">{ }</span>
+          <p>Вызовы выполняются через локальный Node-сервис. Произвольный SQL не принимается.</p>
+        </div>
+      </aside>
+    </main>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

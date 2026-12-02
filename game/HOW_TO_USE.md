@@ -311,3 +311,72 @@ docker compose down
 ```
 
 Остановка контейнера не удаляет volume и данные.
+
+## Локальная консоль функций
+
+В проект добавлена браузерная консоль для ручного вызова функций PostgreSQL. Она
+работает через небольшой Node.js backend: браузер не подключается к PostgreSQL
+напрямую, а пароль не попадает в клиентский JavaScript.
+
+Требования:
+
+- Node.js 18 или новее;
+- запущенный PostgreSQL из Docker Compose;
+- установленные npm-зависимости.
+
+Первый запуск из папки проекта:
+
+```powershell
+npm install
+npm start
+```
+
+Открой в браузере:
+
+```text
+http://127.0.0.1:3000
+```
+
+По умолчанию backend использует параметры из `docker-compose.yaml`:
+
+```text
+host=127.0.0.1
+port=55432
+database=schnapsen_66
+user=gameuser
+password=schnapsen_demo
+```
+
+Если пароль или порт отличаются, задай переменные PowerShell перед запуском:
+
+```powershell
+$env:PGPASSWORD = "текущий_пароль"
+$env:PGPORT = "55432"
+npm start
+```
+
+Дополнительные переменные: `PGHOST`, `PGDATABASE`, `PGUSER`, `APP_PORT`.
+Консоль автоматически читает сигнатуры доступных функций из PostgreSQL, а
+описания и примеры параметров находятся в `function-descriptions.json`.
+Запускаются только перечисленные Schnapsen-функции; произвольный SQL endpoint
+не принимает. Изменяющие функции показывают предупреждение, но выполняются и
+фиксируются сразу после подтверждения.
+
+
+```sql
+TRUNCATE TABLE
+    schnapsen.Schnapsen_declarations,
+    schnapsen.Round_winner,
+    schnapsen.Cards_in_trick,
+    schnapsen.Tricks,
+    schnapsen.Moves,
+    schnapsen.Cards_in_hand,
+    schnapsen.Cards,
+    schnapsen.Rounds,
+    schnapsen.Players,
+    schnapsen.Games,
+    schnapsen.Tokens,
+    schnapsen.Users,
+    schnapsen.Ranks
+RESTART IDENTITY CASCADE;
+```

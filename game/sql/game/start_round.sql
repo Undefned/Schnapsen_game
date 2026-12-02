@@ -36,6 +36,10 @@ BEGIN
 
     PERFORM deal_cards(p_game_id, v_first_player_id, v_second_player_id);
 
+    -- Начало отсчёта времени первого хода раунда.
+    INSERT INTO Moves (player_id)
+    VALUES (v_first_player_id);
+
     RETURN jsonb_build_object(
         'round_id', v_round_id,
         'round_number', v_round_number,

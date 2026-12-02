@@ -1,3 +1,32 @@
+SET search_path TO schnapsen, public;
+
+DO $$
+DECLARE
+    anna_token TEXT;
+    boris_token TEXT;
+    game_id INT;
+BEGIN
+    anna_token := schnapsen.register_user('anna_real_1', 'anna_password') ->> 'access_token';
+    boris_token := schnapsen.register_user('boris_real_1', 'boris_password') ->> 'access_token';
+
+    anna_token := schnapsen.login_user('anna_real_1', 'anna_password') ->> 'access_token';
+    boris_token := schnapsen.login_user('boris_real_1', 'boris_password') ->> 'access_token';
+
+    game_id := (schnapsen.create_game(anna_token, 60, 7) ->> 'game_id')::INT;
+
+    RAISE NOTICE 'join: %', schnapsen.join_game(boris_token, game_id);
+    RAISE NOTICE 'anna_state: %', schnapsen.get_game_state(anna_token, game_id);
+    RAISE NOTICE 'boris_state: %', schnapsen.get_game_state(boris_token, game_id);
+END $$;
+
+
+
+
+
+
+
+или так:
+
 BEGIN;
 SET LOCAL search_path TO schnapsen, public;
 
