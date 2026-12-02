@@ -92,6 +92,10 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; font:
 .sidebar-footer strong { color: #5d6b66; font-weight: 500; }
 .lock-icon { color: var(--green); font-size: 16px; }
 .main-panel { min-width: 0; padding: 29px 36px 40px; }
+.workspace-tabs { display: flex; gap: 4px; margin: -4px 0 22px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.workspace-tab { padding: 8px 13px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 14px; }
+.workspace-tab:hover { background: var(--soft); color: var(--ink); }
+.workspace-tab.active { background: var(--green-pale); color: var(--green-dark); font-weight: 600; }
 .panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
 .panel-heading h2 { margin: 0; font-size: 24px; font-weight: 600; }
 .function-description { max-width: 720px; min-height: 22px; margin: 10px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.6; }
@@ -134,6 +138,32 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; font:
 .empty-result { display: grid; place-items: center; color: #a4aeaa; background: #fafcfb; font: 12px 'DM Sans', sans-serif; }
 .result-output.error { color: var(--red); border-color: #f1d2ce; background: #fffafa; }
 .reference-panel { display: flex; flex-direction: column; padding: 25px 19px 17px; border-left: 1px solid var(--line); }
+.sql-workspace .function-description { margin-bottom: 18px; }
+.sql-unrestricted-badge { align-self: center; padding: 6px 9px; border: 1px solid var(--line); border-radius: 5px; color: var(--amber); background: var(--amber-pale); font-size: 11px; font-weight: 600; }
+.sql-editor-label { display: flex; justify-content: space-between; gap: 12px; margin: 10px 0 8px; color: var(--ink); font-size: 13px; font-weight: 600; }
+.sql-editor-label span { color: var(--muted); font-size: 11px; font-weight: 400; }
+.sql-editor { display: block; width: 100%; min-height: 260px; resize: vertical; padding: 15px; border: 1px solid var(--line); border-radius: 7px; outline: none; background: #f8faf8; color: var(--ink); font: 13px/1.65 var(--mono); tab-size: 2; }
+.sql-editor:focus { border-color: #6da28a; box-shadow: 0 0 0 3px #e6f2eb; }
+.sql-actions { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 12px 0 26px; }
+.sql-actions .save-note { max-width: 540px; line-height: 1.55; }
+.sql-result-section { border-top: 1px solid var(--line); }
+.sql-result-container { display: grid; gap: 12px; }
+.sql-result-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.sql-result-card-heading { padding: 10px 13px; border-bottom: 1px solid var(--line); color: var(--green-dark); background: var(--soft); font-size: 12px; font-weight: 600; }
+.sql-result-card .result-output { border: 0; border-radius: 0; }
+.sql-notice-card { border-color: #e5d5a9; }
+.sql-notice-card .sql-result-card-heading { color: #8a641d; background: #fff8e8; }
+.sql-notice-message, .sql-notice-detail { margin: 0; padding: 12px 14px; color: #514731; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sql-notice-detail { padding-top: 0; color: #81785f; font-size: 12px; }
+.confirm-dialog { width: min(460px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: #fff; box-shadow: 0 22px 70px #15231c55; }
+.confirm-dialog::backdrop { background: #10191699; backdrop-filter: blur(2px); }
+.confirm-dialog-card { padding: 24px; }
+.confirm-warning-icon { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; color: var(--amber); background: var(--amber-pale); font-weight: 700; }
+.confirm-dialog-card h2 { margin: 15px 0 7px; font-size: 19px; }
+.confirm-dialog-card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.confirm-dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 22px; }
+.cancel-button { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); background: var(--soft); font-size: 13px; }
+.confirm-dialog .submit-button { min-width: 0; padding: 0 14px; }
 .reference-heading { padding-bottom: 15px; border-bottom: 1px solid var(--line); }
 .reference-heading h2 { margin: 0; font-size: 16px; }
 .reference-content { padding: 16px 0; }
@@ -180,6 +210,16 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; font:
 :root[data-theme="dark"] .search-box input { background: transparent; color: var(--ink); }
 :root[data-theme="dark"] .parameter-field input::placeholder { color: #809089; }
 :root[data-theme="dark"] .write-badge { background: var(--amber-pale); color: var(--amber); }
+:root[data-theme="dark"] .sql-editor { background: #19221f; color: var(--ink); border-color: var(--line); }
+:root[data-theme="dark"] .sql-editor:focus { box-shadow: 0 0 0 3px #294637; }
+:root[data-theme="dark"] .sql-result-card { background: #1b2421; border-color: var(--line); }
+:root[data-theme="dark"] .sql-result-card-heading { background: #202a26; color: #9dd5b5; }
+:root[data-theme="dark"] .sql-notice-card { border-color: #594a2e; }
+:root[data-theme="dark"] .sql-notice-card .sql-result-card-heading { color: #efc879; background: #382f20; }
+:root[data-theme="dark"] .sql-notice-message,
+:root[data-theme="dark"] .sql-notice-detail { color: #ddd1b2; }
+:root[data-theme="dark"] .confirm-dialog { color: var(--ink); background: #1b2421; }
+:root[data-theme="dark"] .cancel-button { color: var(--ink); background: #26312c; border-color: var(--line); }
 :root[data-theme="dark"] .toast { border-color: var(--line); box-shadow: 0 8px 26px #0008; }
 :root[data-theme="dark"] .toast.error { border-color: #603632; color: var(--red); }
 
@@ -204,4 +244,8 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; font:
   .theme-label { display: none; }
   .theme-toggle { width: 36px; padding: 0; }
   .connection-status { margin-left: auto; margin-right: 10px; }
+  .sql-actions { align-items: stretch; flex-direction: column; }
+  .sql-actions .submit-button { width: 100%; }
+  .sql-panel-heading { align-items: flex-start; flex-direction: column; }
+  .sql-unrestricted-badge { align-self: flex-start; }
 }

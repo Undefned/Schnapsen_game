@@ -10,6 +10,7 @@ const queryPreview = $("#queryPreview");
 const resultOutput = $("#resultOutput");
 const resultMeta = $("#resultMeta");
 const toast = $("#toast");
+const sqlEditor = $("#sqlEditor");
 
 function applyTheme(theme) {
   const dark = theme === "dark";
@@ -95,9 +96,25 @@ function renderFunctions() {
     button.type = "button";
     button.className = `function-item${state.selected?.signature === item.signature ? " active" : ""}`;
     button.innerHTML = `<span class="function-symbol">ƒ</span><span class="function-label"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.name)}(${item.argumentCount})</small></span>`;
-    button.addEventListener("click", () => selectFunction(item));
+    button.addEventListener("click", () => {
+      if (!$("#sqlWorkspace").classList.contains("hidden")) {
+        insertFunctionTemplate(item);
+        return;
+      }
+      selectFunction(item);
+    });
     functionList.append(button);
   }
+}
+
+function insertFunctionTemplate(item) {
+  const template = `SELECT schnapsen.${item.name}(${Array(item.argumentCount).fill("NULL").join(", ")});`;
+  const current = sqlEditor.value;
+  const separator = current.trim() ? "\n\n" : "";
+  sqlEditor.value = `${current}${separator}${template}`;
+  sqlEditor.focus();
+  sqlEditor.setSelectionRange(sqlEditor.value.length, sqlEditor.value.length);
+  showToast(`Добавлен шаблон ${item.name}`);
 }
 
 function selectFunction(item) {
@@ -256,8 +273,135 @@ async function checkHealth() {
   }
 }
 
+function showWorkspace(workspace) {
+  const sqlActive = workspace === "sql";
+  $("#functionWorkspace").classList.toggle("hidden", sqlActive);
+  $("#sqlWorkspace").classList.toggle("hidden", !sqlActive);
+  $("#functionsTab").classList.toggle("active", !sqlActive);
+  $("#sqlTab").classList.toggle("active", sqlActive);
+}
+
+function hasPotentialWrite(sql) {
+  const cleaned = sql
+    .replace(/--[^\n\r]*/g, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .trim();
+  return /\b(insert|update|delete|truncate|create|alter|drop|replace|grant|revoke|comment|refresh|vacuum|reindex|call|do|copy|merge)\b/i.test(cleaned)
+    || /\bselect\b[\s\S]*\binto\b/i.test(cleaned)
+    || /\b(select|with)\b[\s\S]*\b(for\s+(update|share|no\s+key\s+update|key\s+share))\b/i.test(cleaned);
+}
+
+function confirmSqlExecution() {
+  const dialog = $("#sqlConfirmDialog");
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "run"), { once: true });
+    dialog.showModal();
+  });
+}
+
+function renderSqlResults(results) {
+  const container = $("#sqlResultContainer");
+  container.replaceChildren();
+  if (!results.length) {
+    const output = document.createElement("pre");
+    output.className = "result-output empty-result";
+    output.textContent = "Команды выполнены; PostgreSQL не вернул результатов.";
+    container.append(output);
+    return;
+  }
+
+  results.forEach((result, index) => {
+    const section = document.createElement("section");
+    section.className = "sql-result-card";
+    const heading = document.createElement("div");
+    heading.className = "sql-result-card-heading";
+    heading.textContent = `${index + 1}. ${result.command || "Результат"} · ${result.rowCount ?? 0} строк`;
+    section.append(heading);
+    const output = document.createElement("pre");
+    output.className = "result-output";
+    output.textContent = result.rows?.length
+      ? JSON.stringify(result.rows, null, 2)
+      : "Команда выполнена без возвращаемых строк.";
+    section.append(output);
+    container.append(section);
+  });
+}
+
+function renderSqlNotices(notices) {
+  const container = $("#sqlResultContainer");
+  for (const notice of notices) {
+    const section = document.createElement("section");
+    section.className = "sql-result-card sql-notice-card";
+    const heading = document.createElement("div");
+    heading.className = "sql-result-card-heading";
+    heading.textContent = `${notice.severity || "NOTICE"}${notice.code ? ` · ${notice.code}` : ""}`;
+    section.append(heading);
+    const body = document.createElement("pre");
+    body.className = "sql-notice-message";
+    body.textContent = notice.message || "";
+    section.append(body);
+    if (notice.detail) {
+      const detail = document.createElement("pre");
+      detail.className = "sql-notice-detail";
+      detail.textContent = `Детали: ${notice.detail}`;
+      section.append(detail);
+    }
+    container.append(section);
+  }
+}
+
+async function executeSql() {
+  const sql = sqlEditor.value.trim();
+  if (!sql) {
+    sqlEditor.focus();
+    showToast("Введи SQL-запрос", true);
+    return;
+  }
+  if (hasPotentialWrite(sql) && !(await confirmSqlExecution())) return;
+
+  const button = $("#runSqlButton");
+  button.disabled = true;
+  button.querySelector("span:first-child").textContent = "Выполняю…";
+  $("#sqlResultMeta").textContent = "Запрос выполняется";
+  $("#sqlResultContainer").innerHTML = '<pre class="result-output empty-result">Выполняются SQL-команды…</pre>';
+  const startedAt = performance.now();
+  try {
+    const response = await fetch("/api/sql", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sql }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+    renderSqlResults(payload.results);
+    renderSqlNotices(payload.notices || []);
+    $("#sqlResultMeta").textContent = `${Math.round(performance.now() - startedAt)} мс · ${payload.results.length} команд`;
+    showToast("SQL выполнен");
+  } catch (error) {
+    $("#sqlResultContainer").innerHTML = "";
+    const output = document.createElement("pre");
+    output.className = "result-output error";
+    output.textContent = error.message;
+    $("#sqlResultContainer").append(output);
+    $("#sqlResultMeta").textContent = "Ошибка выполнения";
+    showToast(error.message, true);
+  } finally {
+    button.disabled = false;
+    button.querySelector("span:first-child").textContent = "Выполнить SQL";
+  }
+}
+
 searchInput.addEventListener("input", renderFunctions);
 form.addEventListener("submit", executeSelected);
+$("#functionsTab").addEventListener("click", () => showWorkspace("functions"));
+$("#sqlTab").addEventListener("click", () => showWorkspace("sql"));
+$("#runSqlButton").addEventListener("click", executeSql);
+sqlEditor.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    event.preventDefault();
+    executeSql();
+  }
+});
 $("#clearResult").addEventListener("click", () => {
   resultOutput.textContent = "Здесь появится JSON-ответ функции.";
   resultOutput.classList.add("empty-result");

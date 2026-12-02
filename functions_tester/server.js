@@ -161,6 +161,54 @@ async function executeFunction(body) {
   };
 }
 
+async function executeSql(body) {
+  const sql = body?.sql;
+  if (typeof sql !== "string" || !sql.trim()) {
+    throw Object.assign(new Error("Введите SQL-запрос"), { status: 400 });
+  }
+  if (sql.length > 100_000) {
+    throw Object.assign(new Error("SQL-запрос слишком большой (лимит 100 КБ)"), { status: 413 });
+  }
+
+  const client = await pool.connect();
+  let failed = false;
+  const notices = [];
+  const onNotice = (notice) => {
+    notices.push({
+      severity: notice.severity,
+      code: notice.code,
+      message: notice.message,
+      detail: notice.detail || null,
+      hint: notice.hint || null,
+    });
+  };
+  client.on("notice", onNotice);
+  try {
+    await client.query("SET statement_timeout = '30s'");
+    const results = await client.query(sql);
+    const statements = Array.isArray(results) ? results : [results];
+    return {
+      notices,
+      results: statements.map((result) => ({
+        command: result.command,
+        rowCount: result.rowCount,
+        fields: result.fields.map((field) => ({ name: field.name, dataTypeID: field.dataTypeID })),
+        rows: result.rows,
+      })),
+    };
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    client.removeListener("notice", onNotice);
+    try {
+      if (failed) await client.query("ROLLBACK");
+      await client.query("RESET statement_timeout");
+    } catch {}
+    client.release();
+  }
+}
+
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, `http://${request.headers.host || "127.0.0.1"}`);
 
@@ -187,6 +235,15 @@ const server = http.createServer(async (request, response) => {
       return sendJson(response, 200, await executeFunction(body));
     } catch (error) {
       return sendJson(response, error.status || 400, { error: error.message });
+    }
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/sql") {
+    try {
+      const body = await readJson(request);
+      return sendJson(response, 200, await executeSql(body));
+    } catch (error) {
+      return sendJson(response, error.status || 400, { error: error.message, code: error.code });
     }
   }
 
