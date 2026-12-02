@@ -1,6 +1,7 @@
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+require("dotenv").config({ path: path.join(__dirname, ".env") });
 const { Pool } = require("pg");
 
 const ROOT = __dirname;

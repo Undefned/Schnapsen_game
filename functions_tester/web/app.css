@@ -21,6 +21,23 @@
   --mono: 'DM Mono', Consolas, monospace;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  color: #e4ece8;
+  background: #141b19;
+  --ink: #e4ece8;
+  --muted: #a2b0aa;
+  --line: #303d38;
+  --soft: #202a26;
+  --green: #65b58f;
+  --green-dark: #4a9a74;
+  --green-pale: #20372d;
+  --amber: #efb268;
+  --amber-pale: #3d3021;
+  --red: #ed8d83;
+  --red-pale: #402725;
+}
+
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 360px; min-height: 100vh; }
 button, input { font: inherit; }
@@ -30,6 +47,13 @@ button { cursor: pointer; }
   height: 64px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between;
   background: #fff; border-bottom: 1px solid var(--line);
 }
+:root[data-theme="dark"] .topbar,
+:root[data-theme="dark"] .sidebar,
+:root[data-theme="dark"] .reference-panel { background: #1b2421; }
+.topbar { position: relative; }
+.theme-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); color: var(--ink); font-size: 13px; }
+.theme-toggle:hover { border-color: var(--green); }
+.theme-icon { font-size: 17px; line-height: 1; }
 .brand { display: flex; gap: 11px; align-items: center; color: inherit; text-decoration: none; }
 .brand-mark { width: 34px; height: 34px; display: grid; place-items: center; background: var(--green); color: white; font-weight: 700; border-radius: 7px; }
 .brand-copy { display: grid; gap: 1px; }
@@ -129,6 +153,36 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; font:
 .toast.visible { opacity: 1; transform: translateY(0); }
 .toast.error { border-color: #efcfca; color: var(--red); }
 
+:root[data-theme="dark"] .search-box,
+:root[data-theme="dark"] .parameter-field input,
+:root[data-theme="dark"] .function-symbol,
+:root[data-theme="dark"] .function-item.active .function-symbol,
+:root[data-theme="dark"] .icon-button,
+:root[data-theme="dark"] .preview-block,
+:root[data-theme="dark"] .result-output,
+:root[data-theme="dark"] .toast { background: #202a26; color: var(--ink); }
+:root[data-theme="dark"] .function-item:hover { background: #26332d; }
+:root[data-theme="dark"] .function-item.active { background: #20372d; color: #a4d9bb; }
+:root[data-theme="dark"] .function-symbol { border-color: #3b4b43; }
+:root[data-theme="dark"] .preview-heading { border-color: var(--line); color: #b1beb8; }
+:root[data-theme="dark"] .preview-block pre,
+:root[data-theme="dark"] .signature-box,
+:root[data-theme="dark"] .example-box { background: #19221f; color: #9dd5b5; }
+:root[data-theme="dark"] .preview-block,
+:root[data-theme="dark"] .preview-block pre,
+:root[data-theme="dark"] .result-output,
+:root[data-theme="dark"] .parameter-field input,
+:root[data-theme="dark"] .argument-item,
+:root[data-theme="dark"] .signature-box,
+:root[data-theme="dark"] .example-box { border-color: var(--line); }
+:root[data-theme="dark"] .empty-result { background: #19221f; color: #98a9a1; }
+:root[data-theme="dark"] .result-output.error { background: #2b201f; color: #ff9a90; border-color: #603632; }
+:root[data-theme="dark"] .search-box input { background: transparent; color: var(--ink); }
+:root[data-theme="dark"] .parameter-field input::placeholder { color: #809089; }
+:root[data-theme="dark"] .write-badge { background: var(--amber-pale); color: var(--amber); }
+:root[data-theme="dark"] .toast { border-color: var(--line); box-shadow: 0 8px 26px #0008; }
+:root[data-theme="dark"] .toast.error { border-color: #603632; color: var(--red); }
+
 @media (max-width: 1120px) {
   .workspace { grid-template-columns: 235px minmax(400px, 1fr); }
   .reference-panel { grid-column: 2; border-top: 1px solid var(--line); border-left: 0; }
@@ -147,4 +201,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; font:
   .form-actions { align-items: flex-start; flex-direction: column; }
   .submit-button { width: 100%; }
   .reference-panel { grid-column: auto; border-top: 1px solid var(--line); padding: 20px 16px; }
+  .theme-label { display: none; }
+  .theme-toggle { width: 36px; padding: 0; }
+  .connection-status { margin-left: auto; margin-right: 10px; }
 }

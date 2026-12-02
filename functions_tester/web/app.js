@@ -11,6 +11,24 @@ const resultOutput = $("#resultOutput");
 const resultMeta = $("#resultMeta");
 const toast = $("#toast");
 
+function applyTheme(theme) {
+  const dark = theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  const button = $("#themeToggle");
+  button.setAttribute("aria-label", dark ? "Включить светлую тему" : "Включить тёмную тему");
+  button.title = dark ? "Включить светлую тему" : "Включить тёмную тему";
+  button.querySelector(".theme-icon").textContent = dark ? "☀" : "☾";
+  button.querySelector(".theme-label").textContent = dark ? "Светлая тема" : "Тёмная тема";
+}
+
+const savedTheme = localStorage.getItem("schnapsen-console-theme");
+applyTheme(savedTheme === "dark" ? "dark" : "light");
+$("#themeToggle").addEventListener("click", () => {
+  const nextTheme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("schnapsen-console-theme", nextTheme);
+  applyTheme(nextTheme);
+});
+
 function showToast(message, isError = false) {
   toast.textContent = message;
   toast.classList.toggle("error", isError);

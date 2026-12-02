@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <title>Schnapsen · Function Console</title>
   <link rel="stylesheet" href="/app.css">
 </head>
@@ -17,6 +17,9 @@
       <div class="connection-status" id="connectionStatus" role="status">
         <span class="status-dot"></span><span>Проверяем базу</span>
       </div>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Включить тёмную тему" title="Переключить тему">
+        <span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">Тёмная тема</span>
+      </button>
     </header>
 
     <main class="workspace">
