@@ -178,6 +178,11 @@ async function getFunctions() {
       pg_get_function_result(p.oid) AS return_type,
       COALESCE(p.proargnames, ARRAY[]::TEXT[]) AS argument_names,
       COALESCE(p.proargmodes, ARRAY[]::"char"[]) AS argument_modes,
+      ARRAY(
+        SELECT format_type(arg_type, NULL)
+        FROM unnest(p.proargtypes) WITH ORDINALITY AS argument_type(arg_type, ordinality)
+        ORDER BY ordinality
+      ) AS argument_types,
       p.pronargs AS argument_count
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -190,6 +195,7 @@ async function getFunctions() {
     const inputIndexes = [];
     const modes = pgArray(row.argument_modes);
     const argumentNamesFromDatabase = pgArray(row.argument_names);
+    const argumentTypesFromDatabase = pgArray(row.argument_types);
     if (modes.length === 0) {
       for (let index = 0; index < row.argument_count; index += 1) inputIndexes.push(index);
     } else {
@@ -201,6 +207,7 @@ async function getFunctions() {
     const argumentNames = inputIndexes.map((index, argumentIndex) =>
       argumentNamesFromDatabase[index] || `arg${argumentIndex + 1}`
     );
+    const argumentTypes = inputIndexes.map((index) => argumentTypesFromDatabase[index] || "unknown");
     const description = descriptions[row.name] || {};
 
     return {
@@ -209,6 +216,7 @@ async function getFunctions() {
       identityArguments: row.identity_arguments,
       returnType: row.return_type,
       argumentNames,
+      argumentTypes,
       argumentCount: argumentNames.length,
       title: description.title || row.name,
       description: description.description || "Описание для этой функции ещё не добавлено.",

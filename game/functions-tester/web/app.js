@@ -108,7 +108,11 @@ function renderFunctions() {
 }
 
 function insertFunctionTemplate(item) {
-  const template = `SELECT schnapsen.${item.name}(${Array(item.argumentCount).fill("NULL").join(", ")});`;
+  const args = Array(item.argumentCount).fill("NULL").join(", ");
+  const parameterHints = item.argumentNames
+    .map((name, index) => `${index + 1}. ${name}, ${item.argumentTypes?.[index] || "unknown"}`)
+    .join("; ");
+  const template = `SELECT schnapsen.${item.name}(${args});${parameterHints ? ` -- (${parameterHints})` : ""}`;
   const current = sqlEditor.value;
   const separator = current.trim() ? "\n\n" : "";
   sqlEditor.value = `${current}${separator}${template}`;
