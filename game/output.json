@@ -1,11 +1,11 @@
 {
   "meta": {
-    "completed_at_utc": "2026-12-08T16:56:41.834611+00:00",
+    "completed_at_utc": "2026-12-08T17:36:03.566052+00:00",
     "steps": 65,
     "source_sha256": {
       "schema.sql": "028427fa3e39751da3f148dd8b3cb072e09c5abe79e8ff03d147b5fdf5bef56a",
       "functions.sql": "4d2c0f5159ddef5a60d3c981f94dd40f3d28f25e16563c4cf55c5e19932c68dd",
-      "scenario.sql": "0886635c8dcd44cd0d4f7c1b321a9694f76cf861d812fe6b710022bd67d6551e",
+      "scenario.sql": "15d7715cd6fc0fe95d96939aa4d5973e9c8a97afc932bc32336bac62754e5b6c",
       "sql/actions/declare_schnapsen.sql": "3d3fe06610f1997281e3204962e9db9c8bafc0950207a9560ec4f22e371c5654"
     }
   },
@@ -120,10 +120,10 @@
       "result": [
         [
           {
-            "access_token": "8678a2fb37a64df8ca6c0544f1e39f35f9b9d218b7220b5462b26d2fca0dad07",
-            "refresh_token": "ee4d7df9b27465290d220b967de43750bc8d6ecae3f361715aa81f904f20aaf6",
-            "access_expires": "2026-12-08T17:56:41.677774",
-            "refresh_expires": "2026-12-15T16:56:41.677817"
+            "access_token": "12b69858d9b0ac0923e933f178f785e4ab9b273922ca4fdf96f65def2a3c0a06",
+            "refresh_token": "e2e9846b1cca563319251d4fccc6a27af8ad1f8e2adf6a15c608ac932a1fb411",
+            "access_expires": "2026-12-08T18:36:03.374012",
+            "refresh_expires": "2026-12-15T17:36:03.374039"
           }
         ]
       ]
@@ -145,10 +145,10 @@
       "result": [
         [
           {
-            "access_token": "4ca96f96953ddb5d491a525c6f28ecab9e48004a5d15b07ceb7d9809c60806a8",
-            "refresh_token": "bf5878f0a5cfb5edfc2d0049ca1b38c4ae5a59725d381192825f42612f9471b0",
-            "access_expires": "2026-12-08T17:56:41.68375",
-            "refresh_expires": "2026-12-15T16:56:41.683754"
+            "access_token": "1450ab400a2302e18d4d322cf4795ebc36806bfe74f06ad0a547dc26d97b245d",
+            "refresh_token": "4bcf798c7b4a6c141052375bc04ce17a9bab475dd965f865fe3867b324defd4e",
+            "access_expires": "2026-12-08T18:36:03.381728",
+            "refresh_expires": "2026-12-15T17:36:03.381732"
           }
         ]
       ]
@@ -170,10 +170,10 @@
       "result": [
         [
           {
-            "access_token": "7e8dea4b5852079e3257657a3238c6b8f6e023ca64ab86a428b08cc674bc44f1",
-            "refresh_token": "c2a57221ead371aaf90e4308d3612aa4da692716df4459c750f009e09c4b278f",
-            "access_expires": "2026-12-08T17:56:41.689334",
-            "refresh_expires": "2026-12-15T16:56:41.689338"
+            "access_token": "a07c5e4debfae90ba90397adc73a321bc8a861f4f2ad27e118ac46decc4c6639",
+            "refresh_token": "835ec2ec6d5afe4ad65ea4fb8bb1308d303b4c067aba324b7c3d924ba209cdfc",
+            "access_expires": "2026-12-08T18:36:03.387926",
+            "refresh_expires": "2026-12-15T17:36:03.38793"
           }
         ]
       ]
@@ -222,10 +222,10 @@
       "result": [
         [
           {
-            "access_token": "55cb897a202409c8f073f14691df597338eb6f3effdf7bdaf772c01b0e368bf1",
-            "refresh_token": "4505900673c1585fe81a0096a1b5b03cc44d8d3d52a1ea9728f5d0de0102b048",
-            "access_expires": "2026-12-08T17:56:41.701681",
-            "refresh_expires": "2026-12-15T16:56:41.701685"
+            "access_token": "6698dd0857297693512b6878c9ab1d39e05dc2b6c496af075f4b827b3ca68a99",
+            "refresh_token": "01b9d53c54efe9c9d5bf2918c36eb21b69bac6137622421d28ea306aed2081ea",
+            "access_expires": "2026-12-08T18:36:03.400666",
+            "refresh_expires": "2026-12-15T17:36:03.400671"
           }
         ]
       ]
@@ -513,7 +513,7 @@
         [
           {
             "round_id": 1,
-            "trump_suit": "hearts",
+            "trump_suit": "clubs",
             "round_number": 1,
             "first_player_id": 1
           }
@@ -652,10 +652,16 @@
             ],
             "my_cards": [
               {
-                "rank": "9",
+                "rank": "Q",
                 "suit": "spades",
-                "points": 0,
-                "card_id": 1
+                "points": 3,
+                "card_id": 3
+              },
+              {
+                "rank": "K",
+                "suit": "spades",
+                "points": 4,
+                "card_id": 4
               },
               {
                 "rank": "10",
@@ -664,41 +670,35 @@
                 "card_id": 5
               },
               {
-                "rank": "K",
-                "suit": "hearts",
-                "points": 4,
-                "card_id": 10
+                "rank": "J",
+                "suit": "diamonds",
+                "points": 2,
+                "card_id": 14
               },
               {
-                "rank": "10",
-                "suit": "hearts",
-                "points": 10,
-                "card_id": 11
-              },
-              {
-                "rank": "10",
+                "rank": "J",
                 "suit": "clubs",
-                "points": 10,
-                "card_id": 23
+                "points": 2,
+                "card_id": 20
               },
               {
-                "rank": "A",
+                "rank": "Q",
                 "suit": "clubs",
-                "points": 11,
-                "card_id": 24
+                "points": 3,
+                "card_id": 21
               }
             ],
             "my_score": 0,
             "round_id": 1,
             "end_reason": null,
             "next_round": null,
-            "trump_suit": "hearts",
+            "trump_suit": "clubs",
             "game_points": null,
             "my_player_id": 1,
             "round_number": 1,
             "current_trick": null,
             "points_to_win": 1,
-            "move_started_at": "2026-12-08T16:56:41.609404",
+            "move_started_at": "2026-12-08T17:36:03.289032",
             "move_time_limit": 60,
             "winner_player_id": null,
             "current_player_id": 1,
@@ -776,53 +776,53 @@
             ],
             "my_cards": [
               {
-                "rank": "Q",
-                "suit": "spades",
-                "points": 3,
-                "card_id": 3
-              },
-              {
-                "rank": "A",
-                "suit": "spades",
-                "points": 11,
-                "card_id": 6
-              },
-              {
-                "rank": "Q",
-                "suit": "hearts",
-                "points": 3,
-                "card_id": 9
-              },
-              {
                 "rank": "9",
-                "suit": "diamonds",
+                "suit": "spades",
                 "points": 0,
-                "card_id": 13
+                "card_id": 1
               },
               {
                 "rank": "J",
-                "suit": "clubs",
+                "suit": "hearts",
                 "points": 2,
-                "card_id": 20
+                "card_id": 8
               },
               {
-                "rank": "K",
+                "rank": "10",
+                "suit": "hearts",
+                "points": 10,
+                "card_id": 11
+              },
+              {
+                "rank": "Q",
+                "suit": "diamonds",
+                "points": 3,
+                "card_id": 15
+              },
+              {
+                "rank": "A",
+                "suit": "diamonds",
+                "points": 11,
+                "card_id": 18
+              },
+              {
+                "rank": "A",
                 "suit": "clubs",
-                "points": 4,
-                "card_id": 22
+                "points": 11,
+                "card_id": 24
               }
             ],
             "my_score": 0,
             "round_id": 1,
             "end_reason": null,
             "next_round": null,
-            "trump_suit": "hearts",
+            "trump_suit": "clubs",
             "game_points": null,
             "my_player_id": 2,
             "round_number": 1,
             "current_trick": null,
             "points_to_win": 1,
-            "move_started_at": "2026-12-08T16:56:41.609404",
+            "move_started_at": "2026-12-08T17:36:03.289032",
             "move_time_limit": 60,
             "winner_player_id": null,
             "current_player_id": 1,
@@ -902,15 +902,15 @@
       "result": [
         [
           "anna",
-          1,
-          10,
-          null
+          3,
+          4,
+          3
         ],
         [
           "boris",
-          3,
-          22,
-          3
+          1,
+          null,
+          15
         ]
       ]
     },
@@ -943,7 +943,7 @@
         [
           {
             "status": "waiting_for_opponent",
-            "card_played": 1
+            "card_played": 3
           }
         ]
       ]
@@ -987,7 +987,15 @@
         "SELECT schnapsen.play_card(",
         "(SELECT token FROM scenario_users WHERE login = 'anna'),",
         "(SELECT game_id FROM scenario_games WHERE name = 'main'),",
-        "(SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna')",
+        "(",
+        "SELECT hand.card_id",
+        "FROM Cards_in_hand hand",
+        "JOIN Players player ON player.id = hand.player_id",
+        "WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')",
+        "AND player.login = 'anna'",
+        "ORDER BY hand.card_id",
+        "LIMIT 1",
+        ")",
         ") AS result"
       ],
       "result": [
@@ -1012,7 +1020,7 @@
           {
             "points": 3,
             "status": "trick_completed",
-            "winner_player_id": 2
+            "winner_player_id": 1
           }
         ]
       ]
@@ -1036,8 +1044,8 @@
         [
           {
             "passed": true,
-            "current_player_id": "2",
-            "last_trick_winner_id": "2"
+            "current_player_id": "1",
+            "last_trick_winner_id": "1"
           }
         ]
       ]
@@ -1084,17 +1092,17 @@
                   3
                 ],
                 "trick_id": 1,
-                "winner_id": 2
+                "winner_id": 1
               }
             ],
             "players": [
               {
                 "login": "anna",
-                "round_score": 0
+                "round_score": 3
               },
               {
                 "login": "boris",
-                "round_score": 3
+                "round_score": 0
               }
             ]
           }
@@ -1121,8 +1129,8 @@
       "result": [
         [
           {
-            "anna_king": 10,
-            "anna_queen": null,
+            "anna_king": 4,
+            "anna_queen": 3,
             "anna_king_in_hand": true,
             "anna_queen_in_hand": false
           }
@@ -1131,18 +1139,57 @@
     },
     {
       "query": [
+        "SELECT COALESCE(",
+        "(",
         "SELECT schnapsen.declare_marriage(",
-        "(SELECT token FROM scenario_users WHERE login = 'anna'),",
+        "pair.token,",
         "(SELECT game_id FROM scenario_games WHERE name = 'main'),",
-        "(SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna'),",
-        "(SELECT queen_card_id FROM scenario_cards WHERE player_login = 'anna')",
+        "pair.king_id,",
+        "pair.queen_id",
+        ")",
+        "FROM (",
+        "SELECT",
+        "users.token,",
+        "king_hand.card_id AS king_id,",
+        "queen_hand.card_id AS queen_id",
+        "FROM Cards_in_hand king_hand",
+        "JOIN Cards king_card",
+        "ON king_card.id = king_hand.card_id",
+        "AND king_card.rank = 'K'",
+        "JOIN Cards_in_hand queen_hand",
+        "ON queen_hand.player_id = king_hand.player_id",
+        "JOIN Cards queen_card",
+        "ON queen_card.id = queen_hand.card_id",
+        "AND queen_card.rank = 'Q'",
+        "AND queen_card.suit = king_card.suit",
+        "JOIN Players player ON player.id = king_hand.player_id",
+        "JOIN scenario_users users ON users.login = player.login",
+        "WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')",
+        "AND player.id = (",
+        "SELECT trick.winner_id",
+        "FROM Tricks trick",
+        "WHERE trick.round_id = (",
+        "SELECT max(id) FROM Rounds",
+        "WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')",
+        ")",
+        "ORDER BY trick.id DESC",
+        "LIMIT 1",
+        ")",
+        "ORDER BY king_card.suit",
+        "LIMIT 1",
+        ") pair",
+        "),",
+        "jsonb_build_object(",
+        "'status', 'skipped',",
+        "'reason', 'у текущего ведущего нет пары K+Q одной масти'",
+        ")",
         ") AS result"
       ],
       "result": [
         [
           {
-            "error": 400,
-            "message": "Нужны король и дама одной масти"
+            "reason": "у текущего ведущего нет пары K+Q одной масти",
+            "status": "skipped"
           }
         ]
       ]
@@ -1166,10 +1213,14 @@
         "state -> 'current_trick' ->> 'is_marriage' = 'true'",
         "AND jsonb_array_length(state -> 'current_trick' -> 'cards') = 2",
         "AND (state ->> 'current_player_id')::INT = (",
-        "SELECT player.id",
-        "FROM Players player",
-        "WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')",
-        "AND player.login = 'boris'",
+        "SELECT opponent.id",
+        "FROM Schnapsen_declarations declaration",
+        "JOIN Players declarer ON declarer.id = declaration.player_id",
+        "JOIN Players opponent",
+        "ON opponent.game_id = declarer.game_id",
+        "AND opponent.id <> declarer.id",
+        "WHERE declaration.round_id = (state ->> 'round_id')::INT",
+        "LIMIT 1",
         ")",
         "ELSE TRUE",
         "END",
@@ -1187,7 +1238,7 @@
             "passed": true,
             "current_trick": null,
             "marriage_pending": false,
-            "current_player_id": "2"
+            "current_player_id": "1"
           }
         ]
       ]
@@ -1218,45 +1269,140 @@
     },
     {
       "query": [
+        "SELECT COALESCE(",
+        "(",
         "SELECT schnapsen.declare_marriage(",
-        "(SELECT token FROM scenario_users WHERE login = 'anna'),",
+        "users.token,",
         "(SELECT game_id FROM scenario_games WHERE name = 'main'),",
-        "(SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna'),",
-        "(SELECT queen_card_id FROM scenario_cards WHERE player_login = 'anna')",
+        "couple.king_id,",
+        "couple.queen_id",
+        ")",
+        "FROM (",
+        "SELECT",
+        "declaration.player_id,",
+        "max(trick_card.card_id) FILTER (WHERE card.rank = 'K') AS king_id,",
+        "max(trick_card.card_id) FILTER (WHERE card.rank = 'Q') AS queen_id",
+        "FROM Schnapsen_declarations declaration",
+        "JOIN Tricks trick ON trick.round_id = declaration.round_id",
+        "JOIN Cards_in_trick trick_card ON trick_card.trick_id = trick.id",
+        "JOIN Cards card ON card.id = trick_card.card_id",
+        "WHERE declaration.round_id = (",
+        "SELECT max(id) FROM Rounds",
+        "WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')",
+        ")",
+        "AND declaration.point_declared IN (20, 40)",
+        "GROUP BY declaration.player_id, trick.id",
+        "HAVING count(*) = 2",
+        "LIMIT 1",
+        ") couple",
+        "JOIN Players player ON player.id = couple.player_id",
+        "JOIN scenario_users users ON users.login = player.login",
+        "),",
+        "jsonb_build_object(",
+        "'status', 'skipped',",
+        "'reason', 'марьяж в этом раунде не объявлялся'",
+        ")",
         ") AS result"
       ],
       "result": [
         [
           {
-            "error": 400,
-            "message": "Нужны король и дама одной масти"
+            "reason": "марьяж в этом раунде не объявлялся",
+            "status": "skipped"
           }
         ]
       ]
     },
     {
       "query": [
+        "WITH context AS (",
+        "SELECT",
+        "(SELECT game_id FROM scenario_games WHERE name = 'main') AS game_id,",
+        "(",
+        "SELECT id FROM Rounds",
+        "WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')",
+        "ORDER BY round_number DESC",
+        "LIMIT 1",
+        ") AS round_id,",
+        "(",
+        "SELECT id FROM Players",
+        "WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')",
+        "AND login = 'anna'",
+        ") AS anna_id",
+        "), state AS (",
+        "SELECT",
+        "context.*,",
+        "(",
+        "EXISTS (",
+        "SELECT 1",
+        "FROM Tricks trick",
+        "LEFT JOIN Cards_in_trick trick_card ON trick_card.trick_id = trick.id",
+        "WHERE trick.round_id = context.round_id",
+        "GROUP BY trick.id",
+        "HAVING count(trick_card.card_id) < 2",
+        ")",
+        "OR EXISTS (",
+        "SELECT 1",
+        "FROM Schnapsen_declarations declaration",
+        "WHERE declaration.round_id = context.round_id",
+        "AND declaration.point_declared IN (20, 40)",
+        ")",
+        "OR NOT EXISTS (",
+        "SELECT 1",
+        "FROM Tricks trick",
+        "WHERE trick.round_id = context.round_id",
+        "AND trick.id = (",
+        "SELECT max(id) FROM Tricks",
+        "WHERE round_id = context.round_id",
+        ")",
+        "AND trick.winner_id = context.anna_id",
+        ")",
+        ") AS should_call",
+        "FROM context",
+        ")",
+        "SELECT COALESCE(",
+        "(",
         "SELECT schnapsen.declare_schnapsen(",
         "(SELECT token FROM scenario_users WHERE login = 'anna'),",
-        "(SELECT game_id FROM scenario_games WHERE name = 'main')",
+        "state.game_id",
+        ")",
+        "FROM state",
+        "WHERE state.should_call",
+        "),",
+        "jsonb_build_object(",
+        "'status', 'skipped',",
+        "'reason', 'вызов был бы ложным шнапсом и завершил бы раунд'",
+        ")",
         ") AS result"
       ],
       "result": [
         [
           {
-            "error": 409,
-            "message": "Шнапс можно объявить только после своей взятки"
+            "reason": "вызов был бы ложным шнапсом и завершил бы раунд",
+            "status": "skipped"
           }
         ]
       ]
     },
     {
       "query": [
+        "WITH state AS MATERIALIZED (",
+        "SELECT schnapsen.get_game_state(",
+        "(SELECT token FROM scenario_users WHERE login = 'anna'),",
+        "(SELECT game_id FROM scenario_games WHERE name = 'main')",
+        ") AS state",
+        ")",
         "SELECT schnapsen.play_card(",
-        "(SELECT token FROM scenario_users WHERE login = 'boris'),",
+        "users.token,",
         "(SELECT game_id FROM scenario_games WHERE name = 'main'),",
         "999999",
-        ") AS result"
+        ") AS result",
+        "FROM state",
+        "JOIN scenario_users users ON users.login = (",
+        "SELECT player.login",
+        "FROM Players player",
+        "WHERE player.id = (state.state ->> 'current_player_id')::INT",
+        ")"
       ],
       "result": [
         [
@@ -1400,7 +1546,7 @@
         [
           {
             "round_id": 2,
-            "trump_suit": "spades",
+            "trump_suit": "clubs",
             "round_number": 1,
             "first_player_id": 4
           }
@@ -1449,22 +1595,22 @@
             ],
             "my_cards": [
               {
+                "rank": "A",
+                "suit": "spades",
+                "points": 11,
+                "card_id": 30
+              },
+              {
                 "rank": "J",
-                "suit": "spades",
-                "points": 2,
-                "card_id": 26
-              },
-              {
-                "rank": "Q",
-                "suit": "spades",
-                "points": 3,
-                "card_id": 27
-              },
-              {
-                "rank": "Q",
                 "suit": "hearts",
-                "points": 3,
-                "card_id": 33
+                "points": 2,
+                "card_id": 32
+              },
+              {
+                "rank": "9",
+                "suit": "diamonds",
+                "points": 0,
+                "card_id": 37
               },
               {
                 "rank": "K",
@@ -1473,29 +1619,29 @@
                 "card_id": 40
               },
               {
-                "rank": "9",
+                "rank": "K",
                 "suit": "clubs",
-                "points": 0,
-                "card_id": 43
+                "points": 4,
+                "card_id": 46
               },
               {
-                "rank": "J",
+                "rank": "10",
                 "suit": "clubs",
-                "points": 2,
-                "card_id": 44
+                "points": 10,
+                "card_id": 47
               }
             ],
             "my_score": 0,
             "round_id": 2,
             "end_reason": "move_timeout",
             "next_round": null,
-            "trump_suit": "spades",
+            "trump_suit": "clubs",
             "game_points": 1,
             "my_player_id": 4,
             "round_number": 1,
             "current_trick": null,
             "points_to_win": 1,
-            "move_started_at": "2026-12-08T16:55:40.817246",
+            "move_started_at": "2026-12-08T17:35:02.543406",
             "move_time_limit": 60,
             "winner_player_id": 5,
             "current_player_id": null,

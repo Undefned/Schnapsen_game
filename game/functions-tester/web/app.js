@@ -98,6 +98,7 @@ function renderFunctions() {
     button.innerHTML = `<span class="function-symbol">ƒ</span><span class="function-label"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.name)}(${item.argumentCount})</small></span>`;
     button.addEventListener("click", () => {
       if (state.workspace === "sql") {
+        renderReference(item);
         insertFunctionTemplate(item);
         return;
       }
@@ -162,8 +163,7 @@ function renderParameters() {
   });
 }
 
-function renderReference() {
-  const item = state.selected;
+function renderReference(item = state.selected) {
   if (!item) return;
   const args = item.argumentNames.map((name, index) =>
     `<li class="argument-item"><code>${escapeHtml(name)}</code><span>${escapeHtml(argumentType(item.identityArguments, index))}${item.examples[index] ? ` · пример: ${escapeHtml(item.examples[index])}` : ""}</span></li>`

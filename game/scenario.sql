@@ -414,11 +414,20 @@ FROM (
 ) game_state;
 
 -- Шаг 052. Анна не может сыграть вторую карту подряд.
+-- Берём любую карту, которая реально ещё на руке: раздача случайна.
 -- Ожидаем ошибку 409.
 SELECT schnapsen.play_card(
     (SELECT token FROM scenario_users WHERE login = 'anna'),
     (SELECT game_id FROM scenario_games WHERE name = 'main'),
-    (SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna')
+    (
+        SELECT hand.card_id
+        FROM Cards_in_hand hand
+        JOIN Players player ON player.id = hand.player_id
+        WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+          AND player.login = 'anna'
+        ORDER BY hand.card_id
+        LIMIT 1
+    )
 ) AS result;
 
 -- Шаг 053. Борис отвечает своей картой.
@@ -493,13 +502,53 @@ SELECT jsonb_build_object(
     )
 ) AS result;
 
--- Шаг 077. Марьяж объявляется только в ход Анны.
--- Если после первой взятки ход перешёл Борису, функция вернёт ошибку 409.
-SELECT schnapsen.declare_marriage(
-    (SELECT token FROM scenario_users WHERE login = 'anna'),
-    (SELECT game_id FROM scenario_games WHERE name = 'main'),
-    (SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna'),
-    (SELECT queen_card_id FROM scenario_cards WHERE player_login = 'anna')
+-- Шаг 077. Марьяж объявляет текущий ведущий, только если у него на руке
+-- есть король и дама одной масти. Раздача случайна, поэтому иначе шаг
+-- пропускается с явным статусом skipped.
+SELECT COALESCE(
+    (
+        SELECT schnapsen.declare_marriage(
+            pair.token,
+            (SELECT game_id FROM scenario_games WHERE name = 'main'),
+            pair.king_id,
+            pair.queen_id
+        )
+        FROM (
+            SELECT
+                users.token,
+                king_hand.card_id AS king_id,
+                queen_hand.card_id AS queen_id
+            FROM Cards_in_hand king_hand
+            JOIN Cards king_card
+              ON king_card.id = king_hand.card_id
+             AND king_card.rank = 'K'
+            JOIN Cards_in_hand queen_hand
+              ON queen_hand.player_id = king_hand.player_id
+            JOIN Cards queen_card
+              ON queen_card.id = queen_hand.card_id
+             AND queen_card.rank = 'Q'
+             AND queen_card.suit = king_card.suit
+            JOIN Players player ON player.id = king_hand.player_id
+            JOIN scenario_users users ON users.login = player.login
+            WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+              AND player.id = (
+                  SELECT trick.winner_id
+                  FROM Tricks trick
+                  WHERE trick.round_id = (
+                      SELECT max(id) FROM Rounds
+                      WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+                  )
+                  ORDER BY trick.id DESC
+                  LIMIT 1
+              )
+            ORDER BY king_card.suit
+            LIMIT 1
+        ) pair
+    ),
+    jsonb_build_object(
+        'status', 'skipped',
+        'reason', 'у текущего ведущего нет пары K+Q одной масти'
+    )
 ) AS result;
 
 -- Шаг 077a. Если марьяж принят, он остаётся текущей незавершённой взяткой:
@@ -521,10 +570,14 @@ SELECT jsonb_build_object(
             state -> 'current_trick' ->> 'is_marriage' = 'true'
             AND jsonb_array_length(state -> 'current_trick' -> 'cards') = 2
             AND (state ->> 'current_player_id')::INT = (
-                SELECT player.id
-                FROM Players player
-                WHERE player.game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
-                  AND player.login = 'boris'
+                SELECT opponent.id
+                FROM Schnapsen_declarations declaration
+                JOIN Players declarer ON declarer.id = declaration.player_id
+                JOIN Players opponent
+                  ON opponent.game_id = declarer.game_id
+                 AND opponent.id <> declarer.id
+                WHERE declaration.round_id = (state ->> 'round_id')::INT
+                LIMIT 1
             )
         ELSE TRUE
     END
@@ -550,32 +603,131 @@ SELECT jsonb_build_object(
     )
 ) AS result;
 
--- Шаг 079. Повторный марьяж теми же картами запрещён, если первый был принят.
-SELECT schnapsen.declare_marriage(
-    (SELECT token FROM scenario_users WHERE login = 'anna'),
-    (SELECT game_id FROM scenario_games WHERE name = 'main'),
-    (SELECT king_card_id FROM scenario_cards WHERE player_login = 'anna'),
-    (SELECT queen_card_id FROM scenario_cards WHERE player_login = 'anna')
+-- Шаг 079. Повторный марьяж в том же раунде запрещён, если первый был
+-- принят. Если шаг 077 пропущен, шаг тоже пропускается.
+SELECT COALESCE(
+    (
+        SELECT schnapsen.declare_marriage(
+            users.token,
+            (SELECT game_id FROM scenario_games WHERE name = 'main'),
+            couple.king_id,
+            couple.queen_id
+        )
+        FROM (
+            SELECT
+                declaration.player_id,
+                max(trick_card.card_id) FILTER (WHERE card.rank = 'K') AS king_id,
+                max(trick_card.card_id) FILTER (WHERE card.rank = 'Q') AS queen_id
+            FROM Schnapsen_declarations declaration
+            JOIN Tricks trick ON trick.round_id = declaration.round_id
+            JOIN Cards_in_trick trick_card ON trick_card.trick_id = trick.id
+            JOIN Cards card ON card.id = trick_card.card_id
+            WHERE declaration.round_id = (
+                SELECT max(id) FROM Rounds
+                WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+            )
+              AND declaration.point_declared IN (20, 40)
+            GROUP BY declaration.player_id, trick.id
+            HAVING count(*) = 2
+            LIMIT 1
+        ) couple
+        JOIN Players player ON player.id = couple.player_id
+        JOIN scenario_users users ON users.login = player.login
+    ),
+    jsonb_build_object(
+        'status', 'skipped',
+        'reason', 'марьяж в этом раунде не объявлялся'
+    )
 ) AS result;
 
 -- =====================================================================
 -- 106–130. Шнапс и ошибки действий
 -- =====================================================================
 
--- Шаг 106. Шнапс до завершения взятки запрещён.
--- Ожидаем ошибку 409.
-SELECT schnapsen.declare_schnapsen(
-    (SELECT token FROM scenario_users WHERE login = 'anna'),
-    (SELECT game_id FROM scenario_games WHERE name = 'main')
+-- Шаг 106. Шнапс нельзя объявить в неподходящий момент: во время
+-- незавершённой взятки/марьяжа или не после своей взятки. Если Анна уже
+-- выиграла последнюю взятку, вызов был бы ложным объявлением и завершил
+-- бы раунд, поэтому шаг пропускается.
+WITH context AS (
+    SELECT
+        (SELECT game_id FROM scenario_games WHERE name = 'main') AS game_id,
+        (
+            SELECT id FROM Rounds
+            WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+            ORDER BY round_number DESC
+            LIMIT 1
+        ) AS round_id,
+        (
+            SELECT id FROM Players
+            WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+              AND login = 'anna'
+        ) AS anna_id
+), state AS (
+    SELECT
+        context.*,
+        (
+            EXISTS (
+                SELECT 1
+                FROM Tricks trick
+                LEFT JOIN Cards_in_trick trick_card ON trick_card.trick_id = trick.id
+                WHERE trick.round_id = context.round_id
+                GROUP BY trick.id
+                HAVING count(trick_card.card_id) < 2
+            )
+            OR EXISTS (
+                SELECT 1
+                FROM Schnapsen_declarations declaration
+                WHERE declaration.round_id = context.round_id
+                  AND declaration.point_declared IN (20, 40)
+            )
+            OR NOT EXISTS (
+                SELECT 1
+                FROM Tricks trick
+                WHERE trick.round_id = context.round_id
+                  AND trick.id = (
+                      SELECT max(id) FROM Tricks
+                      WHERE round_id = context.round_id
+                  )
+                  AND trick.winner_id = context.anna_id
+            )
+        ) AS should_call
+    FROM context
+)
+SELECT COALESCE(
+    (
+        SELECT schnapsen.declare_schnapsen(
+            (SELECT token FROM scenario_users WHERE login = 'anna'),
+            state.game_id
+        )
+        FROM state
+        WHERE state.should_call
+    ),
+    jsonb_build_object(
+        'status', 'skipped',
+        'reason', 'вызов был бы ложным шнапсом и завершил бы раунд'
+    )
 ) AS result;
 
--- Шаг 107. Нельзя сыграть карту, которой нет на руке.
+-- Шаг 107. Нельзя сыграть карту, которой нет на руке. Ходит текущий игрок,
+-- поэтому берём его токен: иначе функция может вернуть 409 вместо 400.
 -- Ожидаем ошибку 400.
+WITH state AS MATERIALIZED (
+    SELECT schnapsen.get_game_state(
+        (SELECT token FROM scenario_users WHERE login = 'anna'),
+        (SELECT game_id FROM scenario_games WHERE name = 'main')
+    ) AS state
+)
 SELECT schnapsen.play_card(
-    (SELECT token FROM scenario_users WHERE login = 'boris'),
+    users.token,
     (SELECT game_id FROM scenario_games WHERE name = 'main'),
     999999
-) AS result;
+) AS result
+FROM state
+JOIN scenario_users users ON users.login = (
+    SELECT player.login
+    FROM Players player
+    WHERE player.id = (state.state ->> 'current_player_id')::INT
+);
 
 -- Шаг 108. Несуществующая комната не принимается ни одной функцией.
 SELECT jsonb_build_object(
