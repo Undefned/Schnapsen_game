@@ -362,9 +362,10 @@ const server = http.createServer(async (request, response) => {
   return sendJson(response, 404, { error: "Not found" });
 });
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log(`Schnapsen function console: http://127.0.0.1:${PORT}`);
-  console.log("Bound to localhost only. PostgreSQL credentials stay in this process.");
+const HOST = process.env.APP_HOST || "0.0.0.0";
+server.listen(PORT, HOST, () => {
+  console.log(`Schnapsen function console: http://${HOST}:${PORT}`);
+  console.log("PostgreSQL credentials stay in this process.");
 });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
