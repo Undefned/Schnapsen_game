@@ -1,0 +1,116 @@
+{
+  "check_token": {
+    "title": "Проверить access-токен",
+    "description": "Проверяет срок действия токена и возвращает логин владельца.",
+    "examples": ["access_token"],
+    "mutates": false
+  },
+  "generate_tokens": {
+    "title": "Сгенерировать токены",
+    "description": "Создаёт access- и refresh-токен для существующего пользователя.",
+    "examples": ["anna"],
+    "mutates": true
+  },
+  "get_opponent": {
+    "title": "Найти соперника",
+    "description": "Возвращает ID другого участника той же игры.",
+    "examples": ["1"],
+    "mutates": false
+  },
+  "deal_cards": {
+    "title": "Раздать карты",
+    "description": "Создаёт комплект карт игры и раздаёт по шесть карт двум участникам.",
+    "examples": ["1", "1", "2"],
+    "mutates": true
+  },
+  "calculate_trick_winner": {
+    "title": "Рассчитать победителя взятки",
+    "description": "Сравнивает две карты с учётом козырной масти; возвращает ID выигравшей карты.",
+    "examples": ["1", "7", "hearts"],
+    "mutates": false
+  },
+  "register_user": {
+    "title": "Зарегистрировать пользователя",
+    "description": "Создаёт пользователя с bcrypt-хешем пароля и выдаёт токены.",
+    "examples": ["anna", "secure-password"],
+    "mutates": true
+  },
+  "login_user": {
+    "title": "Войти",
+    "description": "Проверяет логин и пароль, затем выдаёт новую пару токенов.",
+    "examples": ["anna", "secure-password"],
+    "mutates": true
+  },
+  "logout_user": {
+    "title": "Выйти с устройства",
+    "description": "Удаляет токен текущей сессии.",
+    "examples": ["access_token"],
+    "mutates": true
+  },
+  "logout_all_devices": {
+    "title": "Выйти со всех устройств",
+    "description": "Удаляет все токены пользователя.",
+    "examples": ["access_token"],
+    "mutates": true
+  },
+  "create_game": {
+    "title": "Создать комнату",
+    "description": "Создаёт комнату и добавляет владельца на место 1.",
+    "examples": ["access_token", "60", "7"],
+    "mutates": true
+  },
+  "get_available_games": {
+    "title": "Получить комнаты лобби",
+    "description": "Возвращает комнаты, в которых ожидает второго игрока.",
+    "examples": ["access_token"],
+    "mutates": false
+  },
+  "resolve_turn_timeout": {
+    "title": "Обработать тайм-аут хода",
+    "description": "Проверяет дедлайн текущего хода и при истечении записывает победу сопернику.",
+    "examples": ["1"],
+    "mutates": true
+  },
+  "join_game": {
+    "title": "Подключиться к комнате",
+    "description": "Добавляет второго игрока; при заполнении комнаты автоматически запускает раунд.",
+    "examples": ["access_token", "1"],
+    "mutates": true
+  },
+  "start_round": {
+    "title": "Начать раунд",
+    "description": "Создаёт раунд и раздаёт карты участникам игры.",
+    "examples": ["1"],
+    "mutates": true
+  },
+  "get_game_state": {
+    "title": "Получить состояние игры",
+    "description": "Возвращает личные карты игрока, участников, очки, очередь, взятки и таймер.",
+    "examples": ["access_token", "1"],
+    "mutates": true
+  },
+  "play_card": {
+    "title": "Сыграть карту",
+    "description": "Проверяет ход и карту, завершает взятку при ответе, начисляет очки и добирает карты.",
+    "examples": ["access_token", "1", "1"],
+    "mutates": true
+  },
+  "declare_marriage": {
+    "title": "Объявить марьяж",
+    "description": "Кладёт короля и даму одной масти в текущую взятку и объявляет бонус.",
+    "examples": ["access_token", "1", "4", "3"],
+    "mutates": true
+  },
+  "declare_schnapsen": {
+    "title": "Объявить шнапс",
+    "description": "Проверяет счёт после взятки и завершает раунд с победой объявившего или соперника.",
+    "examples": ["access_token", "1"],
+    "mutates": true
+  },
+  "leave_game": {
+    "title": "Покинуть игру",
+    "description": "Выходит из ожидающей комнаты или фиксирует техническую победу сопернику.",
+    "examples": ["access_token", "1"],
+    "mutates": true
+  }
+}

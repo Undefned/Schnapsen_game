@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Schnapsen · Function Console</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Schnapsen console">
+        <span class="brand-mark">66</span>
+        <span class="brand-copy"><strong>Schnapsen</strong><small>Database console</small></span>
+      </a>
+      <div class="connection-status" id="connectionStatus" role="status">
+        <span class="status-dot"></span><span>Проверяем базу</span>
+      </div>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Включить тёмную тему" title="Переключить тему">
+        <span class="theme-icon" aria-hidden="true">☾</span><span class="theme-label">Тёмная тема</span>
+      </button>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar" aria-label="Список функций">
+        <div class="sidebar-heading">
+          <div><p class="eyebrow">Каталог</p><h1>Функции</h1></div>
+          <span class="count-badge" id="functionCount">—</span>
+        </div>
+        <label class="search-box">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="functionSearch" type="search" placeholder="Найти функцию" autocomplete="off">
+          <kbd>/</kbd>
+        </label>
+        <div class="function-list" id="functionList" aria-live="polite">
+          <div class="loading-row">Загружаем каталог…</div>
+        </div>
+        <div class="sidebar-footer">
+          <span class="lock-icon" aria-hidden="true">▣</span>
+          <span>Подключение локальное<br><strong>127.0.0.1 · schnapsen_66</strong></span>
+        </div>
+      </aside>
+
+      <section class="main-panel">
+        <nav class="workspace-tabs" aria-label="Режим работы">
+          <button class="workspace-tab active" id="functionsTab" type="button">Функции</button>
+          <button class="workspace-tab" id="sqlTab" type="button">SQL-запросы</button>
+        </nav>
+        <div id="functionWorkspace">
+        <div class="panel-heading">
+          <div class="function-title-wrap">
+            <p class="eyebrow">Вызов базы данных</p>
+            <h2 id="selectedTitle">Выбери функцию</h2>
+          </div>
+          <span class="write-badge hidden" id="mutatingBadge"><span></span>Изменяет данные</span>
+        </div>
+
+        <p class="function-description" id="functionDescription">Выбери функцию слева, чтобы увидеть описание, параметры и пример.</p>
+
+        <section class="call-section" aria-labelledby="parametersHeading">
+          <div class="section-heading">
+            <div><p class="eyebrow">Аргументы</p><h3 id="parametersHeading">Параметры вызова</h3></div>
+            <span class="type-hint">Типы читаются из PostgreSQL</span>
+          </div>
+          <form id="callForm">
+            <div class="parameters" id="parameters">
+              <div class="empty-state">Сначала выбери функцию в каталоге.</div>
+            </div>
+            <div class="preview-block">
+              <div class="preview-heading"><span>Предпросмотр</span><span class="preview-live">● Обновляется автоматически</span></div>
+              <pre id="queryPreview">SELECT schnapsen.<имя_функции>(...);</pre>
+            </div>
+            <div class="form-actions">
+              <p class="save-note"><span aria-hidden="true">ⓘ</span> Вызов отправляется в базу и фиксируется сразу.</p>
+              <button class="submit-button" id="submitButton" type="submit" disabled>
+                <span>Выполнить</span><span class="submit-arrow" aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section class="result-section" aria-labelledby="resultHeading">
+          <div class="section-heading result-heading">
+            <div><p class="eyebrow">Ответ PostgreSQL</p><h3 id="resultHeading">Результат</h3></div>
+            <div class="result-tools">
+              <span class="result-meta" id="resultMeta">Ожидает вызова</span>
+              <button class="icon-button" id="copyResult" type="button" title="Скопировать результат" aria-label="Скопировать результат" disabled>▢</button>
+              <button class="icon-button" id="clearResult" type="button" title="Очистить результат" aria-label="Очистить результат">×</button>
+            </div>
+          </div>
+          <pre class="result-output empty-result" id="resultOutput">Здесь появится JSON-ответ функции.</pre>
+        </section>
+        </div>
+
+        <section class="sql-workspace hidden" id="sqlWorkspace" aria-labelledby="sqlHeading">
+          <div class="panel-heading sql-panel-heading">
+            <div><p class="eyebrow">Ручное выполнение</p><h2 id="sqlHeading">SQL-запросы</h2></div>
+            <span class="sql-unrestricted-badge">Полный SQL-доступ</span>
+          </div>
+          <p class="function-description">Поддерживаются любые SQL-операторы и несколько команд подряд. Запросы выполняются с правами пользователя из `.env`.</p>
+          <label class="sql-editor-label" for="sqlEditor">Редактор SQL <span>Ctrl + Enter — выполнить</span></label>
+          <textarea id="sqlEditor" class="sql-editor" spellcheck="false" placeholder="SELECT * FROM schnapsen.Games;\n\n-- Можно выполнять несколько команд подряд\nSELECT current_database(), current_user;"></textarea>
+          <div class="sql-actions">
+            <p class="save-note">Изменяющие запросы требуют подтверждения. Ошибка откатит текущую команду, если она выполняется в явной транзакции.</p>
+            <button class="submit-button" id="runSqlButton" type="button"><span>Выполнить SQL</span><span class="submit-arrow" aria-hidden="true">↗</span></button>
+          </div>
+          <section class="result-section sql-result-section" aria-labelledby="sqlResultHeading">
+            <div class="section-heading result-heading">
+              <div><p class="eyebrow">Ответ PostgreSQL</p><h3 id="sqlResultHeading">Результат выполнения</h3></div>
+              <span class="result-meta" id="sqlResultMeta">Ожидает запроса</span>
+            </div>
+            <div id="sqlResultContainer" class="sql-result-container"><pre id="sqlResultOutput" class="result-output empty-result">Результаты команд появятся здесь.</pre></div>
+          </section>
+        </section>
+      </section>
+
+      <aside class="reference-panel" aria-label="Пример функции">
+        <div class="reference-heading"><p class="eyebrow">Справка</p><h2>Как вызвать</h2></div>
+        <div class="reference-content" id="referenceContent">
+          <div class="reference-empty">Выбери функцию — покажу сигнатуру, типы аргументов и пример.</div>
+        </div>
+        <div class="reference-footer">
+          <span class="reference-symbol">{ }</span>
+          <p>Можно вызывать функции или выполнять произвольный SQL через локальный Node-сервис.</p>
+        </div>
+      </aside>
+    </main>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <dialog class="confirm-dialog" id="sqlConfirmDialog" aria-labelledby="sqlConfirmTitle">
+      <form method="dialog" class="confirm-dialog-card">
+        <span class="confirm-warning-icon" aria-hidden="true">!</span>
+        <h2 id="sqlConfirmTitle">Запрос меняет базу</h2>
+        <p>Этот SQL может изменить данные или структуру базы. Он будет выполнен с текущими правами PostgreSQL и сохранится сразу после выполнения.</p>
+        <div class="confirm-dialog-actions">
+          <button class="cancel-button" value="cancel">Отмена</button>
+          <button class="submit-button" value="run"><span>Выполнить запрос</span></button>
+        </div>
+      </form>
+    </dialog>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

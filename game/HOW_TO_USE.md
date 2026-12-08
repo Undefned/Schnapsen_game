@@ -312,6 +312,27 @@ docker compose down
 
 Остановка контейнера не удаляет volume и данные.
 
+## Запуск игрового frontend-а в Docker
+
+Игровой React/Vite frontend из папки `front` собирается отдельным Docker-образом
+и раздаётся через Nginx. Он запускается тем же compose-файлом, что PostgreSQL и
+тестер функций:
+
+```powershell
+docker compose up -d --build
+```
+
+После запуска:
+
+```text
+Игровой frontend: http://SERVER_IP:8080
+Тестер функций:    http://SERVER_IP:3000
+```
+
+Порты можно изменить в общем файле `game/.env` через `FRONT_PORT` и
+`TESTER_PORT`. Frontend собирается из `game/front`, а тестер — из
+`game/functions-tester`.
+
 ## Локальная консоль функций
 
 В проект добавлена браузерная консоль для ручного вызова функций PostgreSQL. Она
