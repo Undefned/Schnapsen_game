@@ -317,6 +317,12 @@ function renderSqlResults(results) {
     heading.className = "sql-result-card-heading";
     heading.textContent = `${index + 1}. ${result.command || "Результат"} · ${result.rowCount ?? 0} строк`;
     section.append(heading);
+    if (result.sql) {
+      const source = document.createElement("pre");
+      source.className = "sql-source";
+      source.textContent = result.sql;
+      section.append(source);
+    }
     const output = document.createElement("pre");
     output.className = "result-output";
     output.textContent = result.rows?.length

@@ -151,6 +151,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; font:
 .sql-result-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .sql-result-card-heading { padding: 10px 13px; border-bottom: 1px solid var(--line); color: var(--green-dark); background: var(--soft); font-size: 12px; font-weight: 600; }
 .sql-result-card .result-output { border: 0; border-radius: 0; }
+.sql-source { margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--line); color: #52655c; background: #fbfcfb; font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sql-notice-card { border-color: #e5d5a9; }
 .sql-notice-card .sql-result-card-heading { color: #8a641d; background: #fff8e8; }
 .sql-notice-message, .sql-notice-detail { margin: 0; padding: 12px 14px; color: #514731; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -214,6 +215,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; font:
 :root[data-theme="dark"] .sql-editor:focus { box-shadow: 0 0 0 3px #294637; }
 :root[data-theme="dark"] .sql-result-card { background: #1b2421; border-color: var(--line); }
 :root[data-theme="dark"] .sql-result-card-heading { background: #202a26; color: #9dd5b5; }
+:root[data-theme="dark"] .sql-source { border-color: var(--line); color: #b8c9c0; background: #18201d; }
 :root[data-theme="dark"] .sql-notice-card { border-color: #594a2e; }
 :root[data-theme="dark"] .sql-notice-card .sql-result-card-heading { color: #efc879; background: #382f20; }
 :root[data-theme="dark"] .sql-notice-message,

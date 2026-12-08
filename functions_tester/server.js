@@ -41,6 +41,80 @@ function pgArray(value) {
   return [];
 }
 
+function splitSqlStatements(sql) {
+  const statements = [];
+  let start = 0;
+  let index = 0;
+  let quote = null;
+  let dollarTag = null;
+  let lineComment = false;
+  let blockComment = false;
+
+  while (index < sql.length) {
+    const character = sql[index];
+    const next = sql[index + 1];
+
+    if (lineComment) {
+      if (character === "\n" || character === "\r") lineComment = false;
+      index += 1;
+      continue;
+    }
+    if (blockComment) {
+      if (character === "*" && next === "/") {
+        blockComment = false;
+        index += 2;
+      } else index += 1;
+      continue;
+    }
+    if (dollarTag) {
+      if (sql.startsWith(dollarTag, index)) {
+        index += dollarTag.length;
+        dollarTag = null;
+      } else index += 1;
+      continue;
+    }
+    if (quote) {
+      if (character === quote && sql[index + 1] === quote) {
+        index += 2;
+      } else if (character === quote) {
+        quote = null;
+        index += 1;
+      } else index += 1;
+      continue;
+    }
+    if (character === "-" && next === "-") {
+      lineComment = true;
+      index += 2;
+      continue;
+    }
+    if (character === "/" && next === "*") {
+      blockComment = true;
+      index += 2;
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quote = character;
+      index += 1;
+      continue;
+    }
+    if (character === "$" && sql.slice(index).match(/^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/)) {
+      dollarTag = sql.slice(index).match(/^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/)[0];
+      index += dollarTag.length;
+      continue;
+    }
+    if (character === ";") {
+      const statement = sql.slice(start, index).trim();
+      if (statement) statements.push(statement);
+      start = index + 1;
+    }
+    index += 1;
+  }
+
+  const finalStatement = sql.slice(start).trim();
+  if (finalStatement) statements.push(finalStatement);
+  return statements;
+}
+
 function sendJson(response, status, value) {
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -169,6 +243,7 @@ async function executeSql(body) {
   if (sql.length > 100_000) {
     throw Object.assign(new Error("SQL-запрос слишком большой (лимит 100 КБ)"), { status: 413 });
   }
+  const sourceStatements = splitSqlStatements(sql);
 
   const client = await pool.connect();
   let failed = false;
@@ -190,6 +265,7 @@ async function executeSql(body) {
     return {
       notices,
       results: statements.map((result) => ({
+        sql: sourceStatements[statements.indexOf(result)] || "",
         command: result.command,
         rowCount: result.rowCount,
         fields: result.fields.map((field) => ({ name: field.name, dataTypeID: field.dataTypeID })),
