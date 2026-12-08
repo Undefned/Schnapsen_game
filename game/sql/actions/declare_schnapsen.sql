@@ -18,6 +18,7 @@ DECLARE
     v_game_points INT;
     v_points_to_win INT;
     v_timeout_result JSONB;
+    v_round_result JSONB;
 BEGIN
     PERFORM 1
     FROM Games
@@ -72,6 +73,15 @@ BEGIN
         RETURN v_timeout_result;
     END IF;
 
+    v_round_result := get_round_result(p_game_id, v_round_id);
+
+    IF v_round_result ->> 'status' <> 'in_progress' THEN
+        RETURN jsonb_build_object(
+            'error', 409,
+            'message', 'Раунд уже завершён'
+        );
+    END IF;
+
     SELECT trick.id, count(trick_card.card_id)
     INTO v_trick_id, v_trick_card_count
     FROM Tricks trick
@@ -85,6 +95,20 @@ BEGIN
         RETURN jsonb_build_object(
             'error', 409,
             'message', 'Шнапс можно объявить только после завершения взятки'
+        );
+    END IF;
+
+    -- Две карты в взятке при наличии марьяжа означают, что соперник
+    -- ещё не ответил. Объявлять шнапс в этот момент нельзя.
+    IF EXISTS (
+        SELECT 1
+        FROM Schnapsen_declarations declaration
+        WHERE declaration.round_id = v_round_id
+          AND declaration.point_declared IN (20, 40)
+    ) THEN
+        RETURN jsonb_build_object(
+            'error', 409,
+            'message', 'Нельзя объявить шнапс до завершения марьяжа'
         );
     END IF;
 
@@ -137,7 +161,7 @@ BEGIN
             'schnapsen', 'honest',
             'winner_player_id', v_player_id,
             'game_points', v_game_points,
-            'next_round', 'pending'
+            'next_round', 'ready'
         );
     END IF;
 
@@ -155,7 +179,7 @@ BEGIN
         'schnapsen', 'false',
         'winner_player_id', v_opponent_id,
         'game_points', v_game_points,
-        'next_round', 'pending'
+        'next_round', 'ready'
     );
 END
 $$;

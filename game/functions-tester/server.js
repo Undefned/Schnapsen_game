@@ -49,6 +49,7 @@ const staticFiles = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+  "/editor.bundle.js": ["editor.bundle.js", "text/javascript; charset=utf-8"],
 };
 
 function pgArray(value) {

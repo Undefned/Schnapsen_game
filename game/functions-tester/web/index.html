@@ -100,7 +100,12 @@
           </div>
           <p class="function-description">Поддерживаются любые SQL-операторы и несколько команд подряд. Запросы выполняются с правами пользователя из `.env`.</p>
           <label class="sql-editor-label" for="sqlEditor">Редактор SQL <span>Ctrl + Enter — выполнить</span></label>
-          <textarea id="sqlEditor" class="sql-editor" spellcheck="false" placeholder="SELECT * FROM schnapsen.Games;\n\n-- Можно выполнять несколько команд подряд\nSELECT current_database(), current_user;"></textarea>
+          <div class="sql-editor-wrap" id="sqlEditorHost">
+            <textarea id="sqlEditorInitial" class="sql-editor-initial" aria-label="Начальный SQL текст">SELECT * FROM schnapsen.Games;
+
+-- Можно выполнять несколько команд подряд
+SELECT current_database(), current_user;</textarea>
+          </div>
           <div class="sql-actions">
             <p class="save-note">Изменяющие запросы требуют подтверждения. Ошибка откатит текущую команду, если она выполняется в явной транзакции.</p>
             <button class="submit-button" id="runSqlButton" type="button"><span>Выполнить SQL</span><span class="submit-arrow" aria-hidden="true">↗</span></button>
@@ -140,5 +145,6 @@
     </dialog>
   </div>
   <script src="/app.js" defer></script>
+  <script src="/editor.bundle.js" defer></script>
 </body>
 </html>

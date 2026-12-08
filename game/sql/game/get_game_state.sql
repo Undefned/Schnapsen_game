@@ -12,8 +12,8 @@ DECLARE
     v_current_round Rounds%ROWTYPE;         -- последний (текущий) раунд игры
     v_player_cards JSONB;                   -- карты на руках у игрока
     v_players_state JSONB;                  -- список всех игроков партии с их очками и счётом
-    v_current_trick JSONB;                  -- незавершённая взятка (одна карта)
-    v_last_completed_trick JSONB;           -- последняя завершённая взятка (две и больше карт)
+    v_current_trick JSONB;                  -- незавершённая взятка
+    v_last_completed_trick JSONB;           -- последняя завершённая взятка
     v_current_player_id INT;                -- игрок, который должен ходить следующим
     v_last_trick_id INT;
     v_last_trick_card_count INT;
@@ -21,6 +21,11 @@ DECLARE
     v_marriage_pending BOOLEAN := FALSE;
     v_move_started_at TIMESTAMP;
     v_timeout_result JSONB;
+    v_round_result JSONB;
+    v_status TEXT;
+    v_round_winner_id INT;
+    v_game_points INT;
+    v_next_round TEXT;
 BEGIN
     -- проверяем токен и получаем логин
     v_user_login := check_token(p_access_token);
@@ -57,9 +62,9 @@ BEGIN
         RETURN jsonb_build_object('error', 403, 'message', 'Вы не участник этой игры');
     END IF;
 
-    -- если игрок или раунд не найдены - 404
+    -- если раунд не найден - 404
     IF v_current_round.id IS NULL THEN
-        RETURN jsonb_build_object('error', 404, 'message', 'Игра или игрок не найдены');
+        RETURN jsonb_build_object('error', 404, 'message', 'Раунд ещё не начался');
     END IF;
 
     -- собираем карты игрока в json-массив
@@ -113,6 +118,7 @@ BEGIN
             SELECT 1
             FROM Schnapsen_declarations declaration
             WHERE declaration.round_id = v_current_round.id
+              AND declaration.point_declared IN (20, 40)
         );
 
     -- Незавершённая обычная взятка содержит одну карту;
@@ -138,11 +144,24 @@ BEGIN
     ORDER BY t.id DESC LIMIT 1;
 
     IF v_last_trick_id IS NULL THEN
-        SELECT player.id
+        -- Взяток в текущем раунде ещё нет: первым ходит игрок,
+        -- записанный start_round в Moves. В следующих раундах это
+        -- победитель предыдущего раунда, а не обязательно seat 1.
+        SELECT move.player_id
         INTO v_current_player_id
-        FROM Players player
+        FROM Moves move
+        JOIN Players player ON player.id = move.player_id
         WHERE player.game_id = p_game_id
-          AND player.seat_number = 1;
+        ORDER BY move.id DESC
+        LIMIT 1;
+
+        IF v_current_player_id IS NULL THEN
+            SELECT player.id
+            INTO v_current_player_id
+            FROM Players player
+            WHERE player.game_id = p_game_id
+              AND player.seat_number = 1;
+        END IF;
     ELSIF v_last_trick_card_count = 1 OR v_marriage_pending THEN
         SELECT opponent.id
         INTO v_current_player_id
@@ -164,13 +183,22 @@ BEGIN
     LIMIT 1;
 
     v_timeout_result := resolve_turn_timeout(p_game_id);
+    v_round_result := get_round_result(p_game_id, v_current_round.id);
 
     IF v_timeout_result IS NOT NULL THEN
+        v_status := v_timeout_result ->> 'status';
+        v_round_winner_id := (v_timeout_result ->> 'winner_player_id')::INT;
+        v_game_points := (v_timeout_result ->> 'game_points')::INT;
+        v_next_round := v_timeout_result ->> 'next_round';
+    ELSE
+        v_status := v_round_result ->> 'status';
+        v_round_winner_id := (v_round_result ->> 'round_winner_player_id')::INT;
+        v_game_points := (v_round_result ->> 'game_points')::INT;
+        v_next_round := v_round_result ->> 'next_round';
+    END IF;
+
+    IF v_status <> 'in_progress' THEN
         v_current_player_id := NULL;
-        SELECT round_winner.player_id
-        INTO v_last_trick_winner_id
-        FROM Round_winner round_winner
-        WHERE round_winner.round_id = v_current_round.id;
     END IF;
 
     -- последняя завершённая взятка: в ней две или больше карт
@@ -200,16 +228,19 @@ BEGIN
         'trump_suit', v_current_round.trump_suit,
         'move_time_limit', (SELECT move_time_limit FROM Games WHERE id = p_game_id),
         'move_started_at', v_move_started_at,
-        'remaining_seconds', GREATEST(
-            0,
-            CEIL(
-                EXTRACT(EPOCH FROM (
-                    v_move_started_at
-                    + (SELECT move_time_limit FROM Games WHERE id = p_game_id) * INTERVAL '1 second'
-                    - clock_timestamp()
-                ))
-            )::INT
-        ),
+        'remaining_seconds', CASE
+            WHEN v_status = 'in_progress' THEN GREATEST(
+                0,
+                CEIL(
+                    EXTRACT(EPOCH FROM (
+                        v_move_started_at
+                        + (SELECT move_time_limit FROM Games WHERE id = p_game_id) * INTERVAL '1 second'
+                        - clock_timestamp()
+                    ))
+                )::INT
+            )
+            ELSE 0
+        END,
         'points_to_win', (SELECT points_to_win FROM Games WHERE id = p_game_id),
         'my_player_id', v_player_id,
         'current_player_id', v_current_player_id,
@@ -218,18 +249,20 @@ BEGIN
         'players', v_players_state,
         'current_trick', v_current_trick,
         'last_completed_trick', v_last_completed_trick,
-        'round_winner_player_id', (
-            SELECT round_winner.player_id
-            FROM Round_winner round_winner
-            WHERE round_winner.round_id = v_current_round.id
-        ),
-        'status', CASE WHEN v_timeout_result IS NULL THEN 'in_progress' ELSE v_timeout_result ->> 'status' END,
-        'end_reason', v_timeout_result ->> 'reason',
+        'round_winner_player_id', v_round_winner_id,
+        'game_points', v_game_points,
+        'status', v_status,
+        'next_round', v_next_round,
+        'end_reason', CASE
+            WHEN v_timeout_result IS NOT NULL THEN v_timeout_result ->> 'reason'
+            WHEN v_status = 'round_tied' THEN 'tie'
+            ELSE NULL
+        END,
         'timed_out_player_id', (v_timeout_result ->> 'timed_out_player_id')::INT,
-        'winner_player_id', COALESCE(
-            (v_timeout_result ->> 'winner_player_id')::INT,
-            v_last_trick_winner_id
-        )
+        'winner_player_id', CASE
+            WHEN v_status IN ('round_finished', 'game_finished') THEN v_round_winner_id
+            ELSE NULL
+        END
     );
 END
 $$;

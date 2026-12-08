@@ -20,6 +20,7 @@ DECLARE
     v_expected_player_id INT;
     v_deck_empty BOOLEAN;
     v_timeout_result JSONB;
+    v_round_result JSONB;
 BEGIN
     PERFORM 1
     FROM Games
@@ -67,10 +68,20 @@ BEGIN
         RETURN v_timeout_result;
     END IF;
 
+    v_round_result := get_round_result(p_game_id, v_round_id);
+
+    IF v_round_result ->> 'status' <> 'in_progress' THEN
+        RETURN jsonb_build_object(
+            'error', 409,
+            'message', 'Раунд уже завершён'
+        );
+    END IF;
+
     IF EXISTS (
         SELECT 1
         FROM Schnapsen_declarations declaration
         WHERE declaration.round_id = v_round_id
+          AND declaration.point_declared IN (20, 40)
     ) THEN
         RETURN jsonb_build_object('error', 409, 'message', 'В этом раунде уже было объявление');
     END IF;
@@ -79,8 +90,16 @@ BEGIN
         SELECT 1
         FROM Cards card
         WHERE card.game_id = p_game_id
-          AND NOT EXISTS (SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id)
-          AND NOT EXISTS (SELECT 1 FROM Cards_in_trick trick_card WHERE trick_card.card_id = card.id)
+          AND NOT EXISTS (
+              SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
+          )
+          AND NOT EXISTS (
+              SELECT 1
+              FROM Cards_in_trick trick_card
+              JOIN Tricks trick ON trick.id = trick_card.trick_id
+              WHERE trick_card.card_id = card.id
+                AND trick.round_id = v_round_id
+          )
     );
 
     IF v_deck_empty THEN
@@ -135,6 +154,18 @@ BEGIN
     LIMIT 1;
 
     IF v_expected_player_id IS NULL THEN
+        -- В начале раунда взяток ещё нет; ведущего берём из Moves,
+        -- куда start_round записал первого игрока раунда.
+        SELECT move.player_id
+        INTO v_expected_player_id
+        FROM Moves move
+        JOIN Players player ON player.id = move.player_id
+        WHERE player.game_id = p_game_id
+        ORDER BY move.id DESC
+        LIMIT 1;
+    END IF;
+
+    IF v_expected_player_id IS NULL THEN
         SELECT id
         INTO v_expected_player_id
         FROM Players
@@ -142,18 +173,23 @@ BEGIN
           AND seat_number = 1;
     END IF;
 
-    IF v_player_id <> v_expected_player_id THEN
+    IF v_expected_player_id IS NULL OR v_player_id <> v_expected_player_id THEN
         RETURN jsonb_build_object('error', 409, 'message', 'Сейчас не ваш ход');
     END IF;
 
-    SELECT COALESCE(max(trick.id), 0), count(trick_card.card_id)
-    INTO v_trick_id, v_card_count
+    SELECT COALESCE(max(trick.id), 0)
+    INTO v_trick_id
     FROM Tricks trick
-    LEFT JOIN Cards_in_trick trick_card ON trick_card.trick_id = trick.id
-    WHERE trick.round_id = v_round_id
-    GROUP BY trick.id
-    ORDER BY trick.id DESC
-    LIMIT 1;
+    WHERE trick.round_id = v_round_id;
+
+    IF v_trick_id > 0 THEN
+        SELECT count(*)
+        INTO v_card_count
+        FROM Cards_in_trick trick_card
+        WHERE trick_card.trick_id = v_trick_id;
+    ELSE
+        v_card_count := 0;
+    END IF;
 
     IF v_trick_id = 0 OR v_card_count >= 2 THEN
         INSERT INTO Tricks (round_id, winner_id)

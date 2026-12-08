@@ -23,6 +23,7 @@ DECLARE
     v_marriage_player_id INT;
     v_marriage_bonus INT;
     v_is_marriage BOOLEAN := FALSE;
+    v_start_new_trick BOOLEAN := FALSE;
     v_deck_empty BOOLEAN;
     v_round_winner_id INT;
     v_game_points INT;
@@ -31,6 +32,11 @@ DECLARE
     v_loser_draw_count INT;
     v_draw_index INT;
     v_timeout_result JSONB;
+    v_round_result JSONB;
+    v_p1_id INT;
+    v_p2_id INT;
+    v_p1_score INT;
+    v_p2_score INT;
 BEGIN
     PERFORM 1
     FROM Games
@@ -64,18 +70,23 @@ BEGIN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра или игрок не найдены');
     END IF;
 
-    IF EXISTS (
-        SELECT 1
-        FROM Round_winner
-        WHERE round_id = v_round_id
-    ) THEN
-        RETURN jsonb_build_object('error', 409, 'message', 'Раунд уже завершён');
-    END IF;
-
     v_timeout_result := resolve_turn_timeout(p_game_id);
 
     IF v_timeout_result IS NOT NULL THEN
         RETURN v_timeout_result;
+    END IF;
+
+    v_round_result := get_round_result(p_game_id, v_round_id);
+
+    IF v_round_result ->> 'status' <> 'in_progress' THEN
+        RETURN jsonb_build_object(
+            'error', 409,
+            'message', CASE
+                WHEN v_round_result ->> 'status' = 'round_tied'
+                    THEN 'Раунд завершился вничью'
+                ELSE 'Раунд уже завершён'
+            END
+        );
     END IF;
 
     SELECT trick.id, count(cards_in_trick.card_id), trick.winner_id
@@ -88,40 +99,56 @@ BEGIN
     ORDER BY trick.id DESC
     LIMIT 1;
 
-    IF v_trick_id IS NULL OR v_card_count >= 2 THEN
-        IF v_trick_id IS NOT NULL AND v_card_count = 2 THEN
-            SELECT declaration.player_id, declaration.point_declared
-            INTO v_marriage_player_id, v_marriage_bonus
-            FROM Schnapsen_declarations declaration
-            WHERE declaration.round_id = v_round_id;
+    -- Проверяем, начинается ли новая взятка. Новую взятку создаём только
+    -- после проверки очереди и карты, чтобы отклонённый ход не оставлял
+    -- в истории пустую взятку.
+    v_start_new_trick := v_trick_id IS NULL OR v_card_count >= 2;
 
-            v_is_marriage := v_marriage_player_id IS NOT NULL;
+    IF v_trick_id IS NOT NULL AND v_card_count = 2 THEN
+        SELECT declaration.player_id, declaration.point_declared
+        INTO v_marriage_player_id, v_marriage_bonus
+        FROM Schnapsen_declarations declaration
+        WHERE declaration.round_id = v_round_id
+          AND declaration.point_declared IN (20, 40);
 
-            IF v_is_marriage THEN
-                SELECT card.suit
-                INTO v_marriage_suit
-                FROM Cards_in_trick trick_card
-                JOIN Cards card ON card.id = trick_card.card_id
-                WHERE trick_card.trick_id = v_trick_id
-                  AND card.rank = 'K';
-            END IF;
+        v_is_marriage := v_marriage_player_id IS NOT NULL;
+
+        IF v_is_marriage THEN
+            -- Марьяж ждёт ответа соперника: взятка ещё не завершена.
+            v_start_new_trick := FALSE;
+
+            SELECT card.suit
+            INTO v_marriage_suit
+            FROM Cards_in_trick trick_card
+            JOIN Cards card ON card.id = trick_card.card_id
+            WHERE trick_card.trick_id = v_trick_id
+              AND card.rank = 'K';
+        END IF;
+    END IF;
+
+    IF v_start_new_trick THEN
+        v_card_count := 0;
+
+        -- Если взяток в текущем раунде ещё нет, первым ходит игрок,
+        -- для которого start_round создал запись в Moves. Это может быть
+        -- не seat 1: в следующих раундах первым ходит победитель
+        -- предыдущего раунда.
+        IF v_first_player_id IS NULL THEN
+            SELECT move.player_id
+            INTO v_first_player_id
+            FROM Moves move
+            JOIN Players player ON player.id = move.player_id
+            WHERE player.game_id = p_game_id
+            ORDER BY move.id DESC
+            LIMIT 1;
         END IF;
 
-        IF NOT v_is_marriage THEN
-            v_trick_id := NULL;
-            v_card_count := 0;
-
-            IF v_first_player_id IS NULL THEN
-                SELECT id
-                INTO v_first_player_id
-                FROM Players
-                WHERE game_id = p_game_id
-                  AND seat_number = 1;
-            END IF;
-
-            INSERT INTO Tricks (round_id, winner_id)
-            VALUES (v_round_id, v_first_player_id)
-            RETURNING id INTO v_trick_id;
+        IF v_first_player_id IS NULL THEN
+            SELECT id
+            INTO v_first_player_id
+            FROM Players
+            WHERE game_id = p_game_id
+              AND seat_number = 1;
         END IF;
     END IF;
 
@@ -137,7 +164,7 @@ BEGIN
         WHERE p1.id = v_first_player_id;
     END IF;
 
-    IF v_player_id <> v_expected_player_id THEN
+    IF v_expected_player_id IS NULL OR v_player_id <> v_expected_player_id THEN
         RETURN jsonb_build_object('error', 409, 'message', 'Сейчас не ваш ход');
     END IF;
 
@@ -152,14 +179,13 @@ BEGIN
         RETURN jsonb_build_object('error', 400, 'message', 'Этой карты нет на руке игрока');
     END IF;
 
-    IF v_card_count = 0 THEN
-        SELECT card.id
-        INTO v_first_card_id
-        FROM Cards_in_hand card_in_hand
-        JOIN Cards card ON card.id = card_in_hand.card_id
-        WHERE card_in_hand.player_id = v_player_id
-          AND card.id = p_card_id;
+    IF v_start_new_trick THEN
+        INSERT INTO Tricks (round_id, winner_id)
+        VALUES (v_round_id, v_first_player_id)
+        RETURNING id INTO v_trick_id;
+    END IF;
 
+    IF v_card_count = 0 THEN
         INSERT INTO Moves (player_id)
         VALUES (v_player_id);
 
@@ -176,12 +202,16 @@ BEGIN
         );
     END IF;
 
+    IF NOT v_is_marriage THEN
+        -- Первая карта — та, что уже лежит в взятке.
+        -- Второй картой считается текущий ход p_card_id.
         SELECT trick_card.card_id
         INTO v_first_card_id
         FROM Cards_in_trick trick_card
         WHERE trick_card.trick_id = v_trick_id
-        ORDER BY trick_card.card_id
-    LIMIT 1;
+          AND trick_card.card_id <> p_card_id
+        LIMIT 1;
+    END IF;
 
     INSERT INTO Moves (player_id)
     VALUES (v_player_id);
@@ -193,15 +223,9 @@ BEGIN
     WHERE Cards_in_hand.player_id = v_player_id
       AND Cards_in_hand.card_id = p_card_id;
 
-    IF v_is_marriage THEN
-        SELECT card_id
-        INTO v_second_card_id
-        FROM Cards_in_trick
-        WHERE trick_id = v_trick_id
-          AND card_id <> v_first_card_id
-        ORDER BY card_id
-        LIMIT 1;
+    v_second_card_id := p_card_id;
 
+    IF v_is_marriage THEN
         SELECT CASE
             WHEN response_card.suit = current_round.trump_suit
                  AND v_marriage_suit <> current_round.trump_suit
@@ -223,13 +247,6 @@ BEGIN
         WHERE response_card.id = p_card_id
           AND current_round.id = v_round_id;
     ELSE
-        SELECT card_id
-        INTO v_second_card_id
-        FROM Cards_in_trick
-        WHERE trick_id = v_trick_id
-          AND card_id <> v_first_card_id
-        LIMIT 1;
-
         SELECT CASE
             WHEN calculate_trick_winner(
                 v_first_card_id,
@@ -270,7 +287,8 @@ BEGIN
         WHERE id = v_round_id;
 
         DELETE FROM Schnapsen_declarations
-        WHERE round_id = v_round_id;
+        WHERE round_id = v_round_id
+          AND point_declared IN (20, 40);
     END IF;
 
     v_deck_empty := NOT EXISTS (
@@ -281,7 +299,11 @@ BEGIN
               SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
           )
           AND NOT EXISTS (
-              SELECT 1 FROM Cards_in_trick trick_card WHERE trick_card.card_id = card.id
+              SELECT 1
+              FROM Cards_in_trick trick_card
+              JOIN Tricks trick ON trick.id = trick_card.trick_id
+              WHERE trick_card.card_id = card.id
+                AND trick.round_id = v_round_id
           )
     );
 
@@ -296,9 +318,17 @@ BEGIN
             SELECT v_winner_player_id, card.id
             FROM Cards card
             WHERE card.game_id = p_game_id
-              AND NOT EXISTS (SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id)
-              AND NOT EXISTS (SELECT 1 FROM Cards_in_trick trick_card WHERE trick_card.card_id = card.id)
-            ORDER BY card.id
+              AND NOT EXISTS (
+                  SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
+              )
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM Cards_in_trick trick_card
+                  JOIN Tricks trick ON trick.id = trick_card.trick_id
+                  WHERE trick_card.card_id = card.id
+                    AND trick.round_id = v_round_id
+              )
+            ORDER BY random()
             LIMIT 1;
         END LOOP;
 
@@ -309,15 +339,25 @@ BEGIN
 
         FOR v_draw_index IN 1..v_loser_draw_count LOOP
             INSERT INTO Cards_in_hand (player_id, card_id)
-            SELECT CASE
-                WHEN v_winner_player_id = v_first_player_id THEN v_player_id
-                ELSE v_first_player_id
-            END, card.id
+            SELECT
+                CASE
+                    WHEN v_winner_player_id = v_first_player_id THEN v_player_id
+                    ELSE v_first_player_id
+                END,
+                card.id
             FROM Cards card
             WHERE card.game_id = p_game_id
-              AND NOT EXISTS (SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id)
-              AND NOT EXISTS (SELECT 1 FROM Cards_in_trick trick_card WHERE trick_card.card_id = card.id)
-            ORDER BY card.id
+              AND NOT EXISTS (
+                  SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
+              )
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM Cards_in_trick trick_card
+                  JOIN Tricks trick ON trick.id = trick_card.trick_id
+                  WHERE trick_card.card_id = card.id
+                    AND trick.round_id = v_round_id
+              )
+            ORDER BY random()
             LIMIT 1;
         END LOOP;
     END IF;
@@ -326,8 +366,16 @@ BEGIN
         SELECT 1
         FROM Cards card
         WHERE card.game_id = p_game_id
-          AND NOT EXISTS (SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id)
-          AND NOT EXISTS (SELECT 1 FROM Cards_in_trick trick_card WHERE trick_card.card_id = card.id)
+          AND NOT EXISTS (
+              SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
+          )
+          AND NOT EXISTS (
+              SELECT 1
+              FROM Cards_in_trick trick_card
+              JOIN Tricks trick ON trick.id = trick_card.trick_id
+              WHERE trick_card.card_id = card.id
+                AND trick.round_id = v_round_id
+          )
     );
 
     IF v_deck_empty AND EXISTS (
@@ -338,18 +386,28 @@ BEGIN
               SELECT 1 FROM Cards_in_hand hand WHERE hand.player_id = player.id
           )
     ) THEN
-        SELECT CASE
-            WHEN p1.round_score >= p2.round_score THEN p1.id
-            ELSE p2.id
-        END
-        INTO v_round_winner_id
-        FROM Players p1
-        JOIN Players p2
-            ON p2.game_id = p1.game_id
-           AND p2.id <> p1.id
-        WHERE p1.game_id = p_game_id
-        ORDER BY p1.seat_number
-        LIMIT 1;
+        SELECT
+            max(CASE WHEN player.seat_number = 1 THEN player.id END),
+            max(CASE WHEN player.seat_number = 1 THEN player.round_score END),
+            max(CASE WHEN player.seat_number = 2 THEN player.id END),
+            max(CASE WHEN player.seat_number = 2 THEN player.round_score END)
+        INTO v_p1_id, v_p1_score, v_p2_id, v_p2_score
+        FROM Players player
+        WHERE player.game_id = p_game_id;
+
+        IF v_p1_score IS NOT DISTINCT FROM v_p2_score THEN
+            RETURN jsonb_build_object(
+                'status', 'round_tied',
+                'round_score_1', v_p1_score,
+                'round_score_2', v_p2_score,
+                'next_round', 'ready'
+            );
+        END IF;
+
+        v_round_winner_id := CASE
+            WHEN v_p1_score > v_p2_score THEN v_p1_id
+            ELSE v_p2_id
+        END;
 
         INSERT INTO Round_winner (round_id, player_id)
         VALUES (v_round_id, v_round_winner_id)
@@ -379,7 +437,7 @@ BEGIN
             'status', 'round_finished',
             'winner_player_id', v_round_winner_id,
             'game_points', v_game_points,
-            'next_round', 'pending'
+            'next_round', 'ready'
         );
     END IF;
 

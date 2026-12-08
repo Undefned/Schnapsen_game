@@ -15,7 +15,19 @@ DECLARE
     v_trick_winner_id INT;
     v_game_points INT;
     v_points_to_win INT;
+    v_round_result JSONB;
 BEGIN
+    -- Блокируем игру, чтобы тайм-аут не сработал одновременно с ходом
+    -- другого игрока. Если игра уже завершена, ниже вернём NULL.
+    PERFORM 1
+    FROM Games
+    WHERE id = p_game_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
     SELECT round_data.id
     INTO v_round_id
     FROM Rounds round_data
@@ -23,9 +35,14 @@ BEGIN
     ORDER BY round_data.round_number DESC
     LIMIT 1;
 
-    IF v_round_id IS NULL OR EXISTS (
-        SELECT 1 FROM Round_winner WHERE round_id = v_round_id
-    ) THEN
+    IF v_round_id IS NULL THEN
+        RETURN NULL;
+    END IF;
+
+    -- Если раунд уже завершён или закончился вничью, тайм-аут не применяется.
+    v_round_result := get_round_result(p_game_id, v_round_id);
+
+    IF v_round_result ->> 'status' <> 'in_progress' THEN
         RETURN NULL;
     END IF;
 
@@ -44,15 +61,29 @@ BEGIN
     LIMIT 1;
 
     IF v_trick_id IS NULL THEN
-        SELECT player.id
+        -- В начале раунда текущий игрок — тот, для кого start_round
+        -- создал запись в Moves (в следующих раундах это победитель
+        -- предыдущего раунда).
+        SELECT move.player_id
         INTO v_current_player_id
-        FROM Players player
+        FROM Moves move
+        JOIN Players player ON player.id = move.player_id
         WHERE player.game_id = p_game_id
-          AND player.seat_number = 1;
+        ORDER BY move.id DESC
+        LIMIT 1;
+
+        IF v_current_player_id IS NULL THEN
+            SELECT player.id
+            INTO v_current_player_id
+            FROM Players player
+            WHERE player.game_id = p_game_id
+              AND player.seat_number = 1;
+        END IF;
     ELSIF v_trick_card_count = 1 OR (
         v_trick_card_count = 2 AND EXISTS (
             SELECT 1 FROM Schnapsen_declarations declaration
             WHERE declaration.round_id = v_round_id
+              AND declaration.point_declared IN (20, 40)
         )
     ) THEN
         SELECT opponent.id
@@ -118,7 +149,7 @@ BEGIN
         'game_points', v_game_points,
         'next_round', CASE
             WHEN v_game_points >= v_points_to_win THEN NULL
-            ELSE 'pending'
+            ELSE 'ready'
         END
     );
 END

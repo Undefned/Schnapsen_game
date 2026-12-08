@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION schnapsen.deal_cards(
 RETURNS VOID
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, schnapsen AS $$
+SET search_path = pg_catalog, schnapsen, pg_temp AS $$
 BEGIN
     INSERT INTO Ranks(rank, points) VALUES
         ('9', 0), ('J', 2), ('Q', 3), ('K', 4), ('10', 10), ('A', 11)
@@ -18,23 +18,28 @@ BEGIN
     CROSS JOIN Ranks r
     ON CONFLICT (game_id, suit, rank) DO NOTHING;
 
-    INSERT INTO Cards_in_hand (player_id, card_id)
-    SELECT p_player1, c.id
-    FROM Cards c
-    WHERE c.game_id = p_game_id
-    ORDER BY c.id
-    LIMIT 6;
+    -- Новая раздача всегда начинается с чистых рук.
+    DELETE FROM Cards_in_hand
+    WHERE player_id IN (p_player1, p_player2);
 
+    -- 12 случайных карт: по 6 первому и второму игроку.
+    WITH shuffled AS (
+        SELECT card.id
+        FROM Cards card
+        WHERE card.game_id = p_game_id
+        ORDER BY random()
+        LIMIT 12
+    ), numbered AS (
+        SELECT id, row_number() OVER (ORDER BY random()) AS position
+        FROM shuffled
+    )
     INSERT INTO Cards_in_hand (player_id, card_id)
-    SELECT p_player2, c.id
-    FROM Cards c
-    WHERE c.game_id = p_game_id
-      AND NOT EXISTS (
-          SELECT 1
-          FROM Cards_in_hand h
-          WHERE h.card_id = c.id
-      )
-    ORDER BY c.id
-    LIMIT 6;
+    SELECT
+        CASE
+            WHEN numbered.position <= 6 THEN p_player1
+            ELSE p_player2
+        END,
+        numbered.id
+    FROM numbered;
 END
 $$;

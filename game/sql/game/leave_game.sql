@@ -13,6 +13,7 @@ DECLARE
     v_round_id INT;
     v_game_points INT;
     v_points_to_win INT;
+    v_round_result JSONB;
 BEGIN
     PERFORM 1
     FROM Games
@@ -73,6 +74,31 @@ BEGIN
         );
     END IF;
 
+    v_round_result := get_round_result(p_game_id, v_round_id);
+
+    -- Игра уже завершена: выход не меняет её результат.
+    IF v_round_result ->> 'status' = 'game_finished' THEN
+        RETURN jsonb_build_object(
+            'status', 'game_finished',
+            'reason', 'game_finished',
+            'winner_player_id', (v_round_result ->> 'round_winner_player_id')::INT,
+            'game_points', (v_round_result ->> 'game_points')::INT
+        );
+    END IF;
+
+    -- Раунд уже завершён: выход не должен переписывать его победителя.
+    IF v_round_result ->> 'status' = 'round_finished' THEN
+        RETURN jsonb_build_object(
+            'status', 'round_finished',
+            'reason', 'left_after_round',
+            'winner_player_id', (v_round_result ->> 'round_winner_player_id')::INT,
+            'game_points', (v_round_result ->> 'game_points')::INT,
+            'next_round', 'ready'
+        );
+    END IF;
+
+    -- Раунд идёт или завершился вничью: оставшийся игрок получает
+    -- техническую победу в раунде.
     INSERT INTO Round_winner (round_id, player_id)
     VALUES (v_round_id, v_opponent_id)
     ON CONFLICT (round_id) DO NOTHING;
@@ -103,7 +129,7 @@ BEGIN
         'reason', 'technical_win',
         'winner_player_id', v_opponent_id,
         'game_points', v_game_points,
-        'next_round', 'pending'
+        'next_round', 'ready'
     );
 END
 $$;

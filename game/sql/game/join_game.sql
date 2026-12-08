@@ -16,11 +16,12 @@ BEGIN
         RETURN jsonb_build_object('error', 401, 'message', 'Невалидный токен');
     END IF;
 
-    IF NOT EXISTS (
-        SELECT 1
-        FROM Games
-        WHERE id = p_game_id
-    ) THEN
+    PERFORM 1
+    FROM Games
+    WHERE id = p_game_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра не найдена');
     END IF;
 

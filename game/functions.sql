@@ -3,6 +3,7 @@
 \ir sql/helpers/get_opponent.sql
 \ir sql/helpers/deal_cards.sql
 \ir sql/helpers/calculate_trick_winner.sql
+\ir sql/helpers/get_round_result.sql
 \ir sql/auth/register_user.sql
 \ir sql/auth/login_user.sql
 \ir sql/auth/logout_user.sql
@@ -12,6 +13,7 @@
 \ir sql/game/resolve_turn_timeout.sql
 \ir sql/game/join_game.sql
 \ir sql/game/start_round.sql
+\ir sql/game/start_next_round.sql
 \ir sql/game/get_game_state.sql
 \ir sql/actions/play_card.sql
 \ir sql/actions/declare_marriage.sql

@@ -23,7 +23,7 @@ def format_query(statement, width=100):
     return display_lines
 
 conn = psycopg2.connect(host="127.0.0.1", port=55432,
-                        user="gameuser", password="schnapsen_demo",
+                        user="gameuser", password="verybigniggapass",
                         dbname="schnapsen_66")
 conn.autocommit = False
 cur = conn.cursor()

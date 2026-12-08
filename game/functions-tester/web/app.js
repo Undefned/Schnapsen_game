@@ -1,4 +1,4 @@
-const state = { functions: [], selected: null, busy: false };
+const state = { functions: [], selected: null, busy: false, workspace: "functions" };
 const $ = (selector) => document.querySelector(selector);
 
 const functionList = $("#functionList");
@@ -10,7 +10,6 @@ const queryPreview = $("#queryPreview");
 const resultOutput = $("#resultOutput");
 const resultMeta = $("#resultMeta");
 const toast = $("#toast");
-const sqlEditor = $("#sqlEditor");
 
 function applyTheme(theme) {
   const dark = theme === "dark";
@@ -20,6 +19,7 @@ function applyTheme(theme) {
   button.title = dark ? "Включить светлую тему" : "Включить тёмную тему";
   button.querySelector(".theme-icon").textContent = dark ? "☀" : "☾";
   button.querySelector(".theme-label").textContent = dark ? "Светлая тема" : "Тёмная тема";
+  window.sqlCodeEditor?.setDark(dark);
 }
 
 const savedTheme = localStorage.getItem("schnapsen-console-theme");
@@ -97,7 +97,7 @@ function renderFunctions() {
     button.className = `function-item${state.selected?.signature === item.signature ? " active" : ""}`;
     button.innerHTML = `<span class="function-symbol">ƒ</span><span class="function-label"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.name)}(${item.argumentCount})</small></span>`;
     button.addEventListener("click", () => {
-      if (!$("#sqlWorkspace").classList.contains("hidden")) {
+      if (state.workspace === "sql") {
         insertFunctionTemplate(item);
         return;
       }
@@ -113,15 +113,22 @@ function insertFunctionTemplate(item) {
     .map((name, index) => `${index + 1}. ${name}, ${item.argumentTypes?.[index] || "unknown"}`)
     .join("; ");
   const template = `SELECT schnapsen.${item.name}(${args});${parameterHints ? ` -- (${parameterHints})` : ""}`;
-  const current = sqlEditor.value;
+  const editor = window.sqlCodeEditor;
+  if (!editor) {
+    showToast("SQL-редактор ещё загружается", true);
+    return;
+  }
+  const current = editor.getValue();
   const separator = current.trim() ? "\n\n" : "";
-  sqlEditor.value = `${current}${separator}${template}`;
-  sqlEditor.focus();
-  sqlEditor.setSelectionRange(sqlEditor.value.length, sqlEditor.value.length);
+  const insertionStart = current.length + separator.length;
+  const insertionEnd = insertionStart + template.length;
+  editor.setValue(`${current}${separator}${template}`);
+  editor.selectRange(insertionStart, insertionEnd);
   showToast(`Добавлен шаблон ${item.name}`);
 }
 
 function selectFunction(item) {
+  if (state.workspace !== "functions") return;
   state.selected = item;
   $("#selectedTitle").textContent = item.title;
   $("#functionDescription").textContent = item.description;
@@ -279,10 +286,12 @@ async function checkHealth() {
 
 function showWorkspace(workspace) {
   const sqlActive = workspace === "sql";
+  state.workspace = sqlActive ? "sql" : "functions";
   $("#functionWorkspace").classList.toggle("hidden", sqlActive);
   $("#sqlWorkspace").classList.toggle("hidden", !sqlActive);
   $("#functionsTab").classList.toggle("active", !sqlActive);
   $("#sqlTab").classList.toggle("active", sqlActive);
+  if (!sqlActive && state.selected) renderReference();
 }
 
 function hasPotentialWrite(sql) {
@@ -361,9 +370,9 @@ function renderSqlNotices(notices) {
 }
 
 async function executeSql() {
-  const sql = sqlEditor.value.trim();
+  const sql = window.sqlCodeEditor?.getValue().trim() || "";
   if (!sql) {
-    sqlEditor.focus();
+    window.sqlCodeEditor?.focus();
     showToast("Введи SQL-запрос", true);
     return;
   }
@@ -406,12 +415,6 @@ form.addEventListener("submit", executeSelected);
 $("#functionsTab").addEventListener("click", () => showWorkspace("functions"));
 $("#sqlTab").addEventListener("click", () => showWorkspace("sql"));
 $("#runSqlButton").addEventListener("click", executeSql);
-sqlEditor.addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-    event.preventDefault();
-    executeSql();
-  }
-});
 $("#clearResult").addEventListener("click", () => {
   resultOutput.textContent = "Здесь появится JSON-ответ функции.";
   resultOutput.classList.add("empty-result");
