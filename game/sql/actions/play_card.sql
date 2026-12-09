@@ -308,10 +308,22 @@ BEGIN
     );
 
     IF NOT v_deck_empty THEN
-        v_winner_draw_count := CASE
-            WHEN v_is_marriage AND v_winner_player_id = v_marriage_player_id THEN 2
-            ELSE 1
-        END;
+        -- При марьяже объявивший потратил две карты, поэтому он добирает
+        -- на одну карту больше (2 вместо 1), независимо от того, кто взял
+        -- взятку. Соперник всегда добирает одну карту.
+        IF v_is_marriage THEN
+            v_winner_draw_count := CASE
+                WHEN v_marriage_player_id = v_winner_player_id THEN 2
+                ELSE 1
+            END;
+            v_loser_draw_count := CASE
+                WHEN v_marriage_player_id = v_winner_player_id THEN 1
+                ELSE 2
+            END;
+        ELSE
+            v_winner_draw_count := 1;
+            v_loser_draw_count := 1;
+        END IF;
 
         FOR v_draw_index IN 1..v_winner_draw_count LOOP
             INSERT INTO Cards_in_hand (player_id, card_id)
@@ -331,11 +343,6 @@ BEGIN
             ORDER BY random()
             LIMIT 1;
         END LOOP;
-
-        v_loser_draw_count := CASE
-            WHEN v_is_marriage AND v_winner_player_id <> v_marriage_player_id THEN 2
-            ELSE 1
-        END;
 
         FOR v_draw_index IN 1..v_loser_draw_count LOOP
             INSERT INTO Cards_in_hand (player_id, card_id)

@@ -301,6 +301,7 @@ def main():
                 raise RuntimeError("Неизвестный текущий игрок: {}".format(current_player_id))
 
             # Марьяж: только в начале взятки, при наличии пары и непустой колоде.
+            # За один ход — не больше одного марьяжа (проверяется в БД).
             if state.get("current_trick") is None:
                 pair = find_marriage_pair(current_player_id)
                 if pair and not deck_is_empty(game_id, current_round_id):
@@ -313,7 +314,9 @@ def main():
                     )
                     continue
 
-            # Шнапс: только после своей завершённой взятки и при 66+ очках.
+            # Шнапс: только после завершённой взятки и при 66+ очках.
+            # Объявить может только победитель последней взятки (правило
+            # «сразу после взятия»). Проверяется в declare_schnapsen.
             last_trick = state.get("last_completed_trick")
             scores = {
                 player["player_id"]: player["round_score"]
@@ -322,7 +325,6 @@ def main():
             if (
                 state.get("current_trick") is None
                 and last_trick
-                and last_trick.get("winner_player_id") == current_player_id
                 and scores.get(current_player_id, 0) >= 66
             ):
                 jcall("declare_schnapsen", current_token, game_id)
@@ -400,6 +402,25 @@ def main():
         jcall("declare_marriage", vera_token, fixture_game_id, king_id, queen_id)
         jcall("get_game_state", vera_token, fixture_game_id)
 
+        # Второй марьяж в том же ходу запрещён, даже если пара на руке.
+        # (Проверяется только когда в руке есть ещё одна K+Q одной масти.)
+        second_pair = find_marriage_pair(vera_fixture_id)
+        if second_pair:
+            repeat_marriage = jcall(
+                "declare_marriage",
+                vera_token,
+                fixture_game_id,
+                second_pair[0],
+                second_pair[1],
+                allow_error=True,
+            )
+            if not (isinstance(repeat_marriage, dict) and "error" in repeat_marriage):
+                raise RuntimeError(
+                    "Второй марьяж в том же ходу не был отклонён: {!r}".format(
+                        repeat_marriage
+                    )
+                )
+
         boris_hand = hand_card_ids(boris_fixture_id)
         if not boris_hand:
             raise RuntimeError("У Бориса нет карт для ответа на марьяж")
@@ -407,6 +428,17 @@ def main():
 
         fixture_state = jcall("get_game_state", vera_token, fixture_game_id)
         trick_winner = fixture_state["last_completed_trick"]["winner_player_id"]
+
+        # Добор при марьяже: объявивший (vera) берёт 2 карты, соперник — 1.
+        # До взятки: vera потратила 2 карты (марьяж), boris — 1.
+        # Ожидаем: vera 6-2+2=6, boris 6-1+1=6.
+        vera_hand_after = len(hand_card_ids(vera_fixture_id))
+        boris_hand_after = len(hand_card_ids(boris_fixture_id))
+        if vera_hand_after != 6 or boris_hand_after != 6:
+            raise RuntimeError(
+                "Неверный добор при марьяже: vera={}, boris={} (ожидалось 6/6)"
+                .format(vera_hand_after, boris_hand_after)
+            )
 
         # Фикстура шнапса: у победителя последней взятки ровно 66 очков.
         db_exec("UPDATE Players SET round_score = 66 WHERE id = %s", (trick_winner,))
@@ -416,9 +448,61 @@ def main():
             "boris": boris_token,
             "vera": vera_token,
         }[winner_login]
+        # Шнапс объявляет победитель взятки — это текущий игрок (ходит первым).
         jcall("declare_schnapsen", winner_token, fixture_game_id)
         jcall("start_next_round", vera_token, fixture_game_id)
         jcall("get_game_state", vera_token, fixture_game_id)
+
+        # Шнапс не победителем последней взятки отклоняется (правило: сразу
+        # после взятия). Берём соперника победителя и его токен.
+        schnapsen_probe_game_id = jcall("create_game", vera_token, 3600, 2)["game_id"]
+        jcall("join_game", boris_token, schnapsen_probe_game_id)
+        probe_vera_id = one(
+            "SELECT id FROM Players WHERE game_id = %s AND login = 'vera'",
+            (schnapsen_probe_game_id,),
+        )
+        probe_boris_id = one(
+            "SELECT id FROM Players WHERE game_id = %s AND login = 'boris'",
+            (schnapsen_probe_game_id,),
+        )
+        # Разыгрываем одну взятку, чтобы появилась завершённая взятка.
+        probe_state = jcall("get_game_state", vera_token, schnapsen_probe_game_id)
+        probe_first = probe_state["current_player_id"]
+        probe_second = (
+            probe_boris_id if probe_first == probe_vera_id else probe_vera_id
+        )
+        tokens = {probe_vera_id: vera_token, probe_boris_id: boris_token}
+        jcall(
+            "play_card",
+            tokens[probe_first],
+            schnapsen_probe_game_id,
+            hand_card_ids(probe_first)[0],
+        )
+        jcall(
+            "play_card",
+            tokens[probe_second],
+            schnapsen_probe_game_id,
+            hand_card_ids(probe_second)[0],
+        )
+        probe_state = jcall("get_game_state", vera_token, schnapsen_probe_game_id)
+        probe_winner = probe_state["last_completed_trick"]["winner_player_id"]
+        probe_loser = (
+            probe_boris_id if probe_winner == probe_vera_id else probe_vera_id
+        )
+        db_exec(
+            "UPDATE Players SET round_score = 66 WHERE id = %s",
+            (probe_winner,),
+        )
+        loser_schnapsen = jcall(
+            "declare_schnapsen", tokens[probe_loser], schnapsen_probe_game_id,
+            allow_error=True,
+        )
+        if not (isinstance(loser_schnapsen, dict) and "error" in loser_schnapsen):
+            raise RuntimeError(
+                "Шнапс не победителем взятки не был отклонён: {!r}".format(
+                    loser_schnapsen
+                )
+            )
 
         # ------------------------------------------------------------------
         # Ничья 33:33: переигровка без игрового очка, ведущий — победитель

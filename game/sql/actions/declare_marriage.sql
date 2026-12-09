@@ -77,13 +77,28 @@ BEGIN
         );
     END IF;
 
+    -- Марьяж нельзя объявлять дважды за один ход: если в текущей
+    -- незавершённой взятке уже был марьяж (запись ещё не удалена),
+    -- второй объявлять нельзя. В следующем ходу — можно.
     IF EXISTS (
         SELECT 1
         FROM Schnapsen_declarations declaration
         WHERE declaration.round_id = v_round_id
           AND declaration.point_declared IN (20, 40)
+          AND EXISTS (
+              SELECT 1
+              FROM Tricks trick
+              WHERE trick.round_id = v_round_id
+                AND trick.id = (
+                    SELECT max(latest.id)
+                    FROM Tricks latest
+                    WHERE latest.round_id = v_round_id
+                )
+                AND (SELECT count(*) FROM Cards_in_trick trick_card
+                     WHERE trick_card.trick_id = trick.id) = 2
+          )
     ) THEN
-        RETURN jsonb_build_object('error', 409, 'message', 'В этом раунде уже было объявление');
+        RETURN jsonb_build_object('error', 409, 'message', 'Марьяж уже объявлен в этом ходу');
     END IF;
 
     v_deck_empty := NOT EXISTS (

@@ -589,6 +589,45 @@ FROM (
     ) AS state
 ) game_state;
 
+-- Шаг 077b. Второй марьяж в том же ходу запрещён, даже если у объявившего
+-- есть ещё пара K+Q. В следующем ходу марьяж снова разрешён.
+SELECT COALESCE(
+    (
+        SELECT schnapsen.declare_marriage(
+            users.token,
+            (SELECT game_id FROM scenario_games WHERE name = 'main'),
+            couple.king_id,
+            couple.queen_id
+        )
+        FROM (
+            SELECT
+                hand.player_id,
+                max(card.id) FILTER (WHERE card.rank = 'K') AS king_id,
+                max(card.id) FILTER (WHERE card.rank = 'Q') AS queen_id
+            FROM Cards_in_hand hand
+            JOIN Cards card ON card.id = hand.card_id
+            WHERE hand.player_id IN (
+                SELECT declaration.player_id
+                FROM Schnapsen_declarations declaration
+                WHERE declaration.round_id = (
+                    SELECT max(id) FROM Rounds
+                    WHERE game_id = (SELECT game_id FROM scenario_games WHERE name = 'main')
+                )
+                  AND declaration.point_declared IN (20, 40)
+            )
+            GROUP BY hand.player_id
+            HAVING count(*) FILTER (WHERE card.rank IN ('K', 'Q')) >= 2
+            LIMIT 1
+        ) couple
+        JOIN Players player ON player.id = couple.player_id
+        JOIN scenario_users users ON users.login = player.login
+    ),
+    jsonb_build_object(
+        'status', 'skipped',
+        'reason', 'у объявившего нет второй пары K+Q одной масти'
+    )
+) AS result;
+
 -- Шаг 078. Скрытое состояние после попытки марьяжа.
 SELECT jsonb_build_object(
     'declarations', (SELECT count(*) FROM Schnapsen_declarations),
@@ -603,8 +642,9 @@ SELECT jsonb_build_object(
     )
 ) AS result;
 
--- Шаг 079. Повторный марьяж в том же раунде запрещён, если первый был
--- принят. Если шаг 077 пропущен, шаг тоже пропускается.
+-- Шаг 079. Повторный марьяж в следующем ходу (после завершения марьяжной
+-- взятки) разрешён: ограничение действует только на один ход, а не на весь
+-- раунд. Если шаг 077 пропущен, шаг тоже пропускается.
 SELECT COALESCE(
     (
         SELECT schnapsen.declare_marriage(
@@ -644,10 +684,10 @@ SELECT COALESCE(
 -- 106–130. Шнапс и ошибки действий
 -- =====================================================================
 
--- Шаг 106. Шнапс нельзя объявить в неподходящий момент: во время
--- незавершённой взятки/марьяжа или не после своей взятки. Если Анна уже
--- выиграла последнюю взятку, вызов был бы ложным объявлением и завершил
--- бы раунд, поэтому шаг пропускается.
+-- Шаг 106. Шнапс можно объявить только сразу после завершённой взятки
+-- (не во время незавершённой взятки/марьяжа) и только победителем этой
+-- взятки. Если вызов сейчас допустим — проверяем отказ. Если нет — шаг
+-- пропускается, чтобы ложный шнапс не завершил раунд.
 WITH context AS (
     SELECT
         (SELECT game_id FROM scenario_games WHERE name = 'main') AS game_id,
@@ -665,7 +705,7 @@ WITH context AS (
 ), state AS (
     SELECT
         context.*,
-        (
+        NOT (
             EXISTS (
                 SELECT 1
                 FROM Tricks trick
@@ -690,7 +730,7 @@ WITH context AS (
                   )
                   AND trick.winner_id = context.anna_id
             )
-        ) AS should_call
+        ) AS should_refuse
     FROM context
 )
 SELECT COALESCE(
@@ -700,11 +740,11 @@ SELECT COALESCE(
             state.game_id
         )
         FROM state
-        WHERE state.should_call
+        WHERE state.should_refuse
     ),
     jsonb_build_object(
         'status', 'skipped',
-        'reason', 'вызов был бы ложным шнапсом и завершил бы раунд'
+        'reason', 'шнапс сейчас допустим и мог бы завершить раунд'
     )
 ) AS result;
 

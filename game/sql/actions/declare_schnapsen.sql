@@ -98,19 +98,15 @@ BEGIN
         );
     END IF;
 
-    -- Две карты в взятке при наличии марьяжа означают, что соперник
-    -- ещё не ответил. Объявлять шнапс в этот момент нельзя.
-    IF EXISTS (
-        SELECT 1
-        FROM Schnapsen_declarations declaration
-        WHERE declaration.round_id = v_round_id
-          AND declaration.point_declared IN (20, 40)
-    ) THEN
-        RETURN jsonb_build_object(
-            'error', 409,
-            'message', 'Нельзя объявить шнапс до завершения марьяжа'
-        );
-    END IF;
+    -- Объявлять шнапс можно сразу после завершения взятки, если в уже
+    -- взятых взятках набрано >= 66 очков. Наличие бонуса за марьяж не
+    -- блокирует объявление: бонус входит в round_score, и это проверяется
+    -- ниже по счёту игрока.
+
+    -- Требуется, чтобы последняя взятка была завершена и именно её
+    -- победитель объявляет шнапс: очки засчитываются объявившему.
+    -- «С опозданием» не засчитывается: если соперник уже ответил в новой
+    -- взятке (в ней 1 карта), объявление отклоняется.
 
     SELECT winner_id
     INTO v_last_trick_winner_id
@@ -120,7 +116,22 @@ BEGIN
     IF v_last_trick_winner_id <> v_player_id THEN
         RETURN jsonb_build_object(
             'error', 409,
-            'message', 'Шнапс можно объявить только после своей взятки'
+            'message', 'Шнапс объявляет только победитель последней взятки'
+        );
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM Tricks trick
+        LEFT JOIN Cards_in_trick trick_card ON trick_card.trick_id = trick.id
+        WHERE trick.round_id = v_round_id
+          AND trick.id > v_trick_id
+        GROUP BY trick.id
+        HAVING count(trick_card.card_id) > 0
+    ) THEN
+        RETURN jsonb_build_object(
+            'error', 409,
+            'message', 'Шнапс объявлен с опозданием: соперник уже сделал ход'
         );
     END IF;
 
