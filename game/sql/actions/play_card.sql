@@ -1,6 +1,5 @@
 CREATE OR REPLACE FUNCTION schnapsen.play_card(
     p_access_token TEXT,
-    p_game_id INT,
     p_card_id INT
 )
 RETURNS JSONB
@@ -10,6 +9,7 @@ SET search_path = pg_catalog, schnapsen, pg_temp AS $$
 DECLARE
     v_user_login VARCHAR(30);
     v_player_id INT;
+    v_game_id INT;
     v_round_id INT;
     v_trick_id INT;
     v_first_player_id INT;
@@ -38,45 +38,52 @@ DECLARE
     v_p1_score INT;
     v_p2_score INT;
 BEGIN
+    v_user_login := check_token(p_access_token);
+
+    IF v_user_login IS NULL THEN
+        RETURN jsonb_build_object('error', 401, 'message', 'Невалидный токен');
+    END IF;
+
+    -- Игра и игрок определяются по карте и токену: p_game_id больше не нужен.
+    SELECT card.game_id, hand.player_id
+    INTO v_game_id, v_player_id
+    FROM Cards card
+    JOIN Cards_in_hand hand ON hand.card_id = card.id
+    JOIN Players player ON player.id = hand.player_id
+    WHERE card.id = p_card_id
+      AND player.login = v_user_login;
+
+    IF v_game_id IS NULL THEN
+        RETURN jsonb_build_object('error', 404, 'message', 'Этой карты нет на руке игрока');
+    END IF;
+
     PERFORM 1
     FROM Games
-    WHERE id = p_game_id
+    WHERE id = v_game_id
     FOR UPDATE;
 
     IF NOT FOUND THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра не найдена');
     END IF;
 
-    v_user_login := check_token(p_access_token);
-
-    SELECT id
-    INTO v_player_id
-    FROM Players
-    WHERE game_id = p_game_id
-      AND login = v_user_login;
-
     SELECT id
     INTO v_round_id
     FROM Rounds
-    WHERE game_id = p_game_id
+    WHERE game_id = v_game_id
     ORDER BY round_number DESC
     LIMIT 1;
 
-    IF v_user_login IS NULL THEN
-        RETURN jsonb_build_object('error', 401, 'message', 'Невалидный токен');
-    END IF;
-
-    IF v_player_id IS NULL OR v_round_id IS NULL THEN
+    IF v_round_id IS NULL THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра или игрок не найдены');
     END IF;
 
-    v_timeout_result := resolve_turn_timeout(p_game_id);
+    v_timeout_result := resolve_turn_timeout(v_game_id);
 
     IF v_timeout_result IS NOT NULL THEN
         RETURN v_timeout_result;
     END IF;
 
-    v_round_result := get_round_result(p_game_id, v_round_id);
+    v_round_result := get_round_result(v_game_id, v_round_id);
 
     IF v_round_result ->> 'status' <> 'in_progress' THEN
         RETURN jsonb_build_object(
@@ -104,7 +111,10 @@ BEGIN
     -- в истории пустую взятку.
     v_start_new_trick := v_trick_id IS NULL OR v_card_count >= 2;
 
-    IF v_trick_id IS NOT NULL AND v_card_count = 2 THEN
+    -- Взятка с марьяжем: объявивший сразу кладёт две карты (K и Q), затем
+    -- соперник отвечает третьей. Поэтому марьяж «висит» при 2 картах
+    -- (ответа ещё нет) или при 3 (ответ пришёл, взятка доигрывается).
+    IF v_trick_id IS NOT NULL AND v_card_count >= 2 THEN
         SELECT declaration.player_id, declaration.point_declared
         INTO v_marriage_player_id, v_marriage_bonus
         FROM Schnapsen_declarations declaration
@@ -114,7 +124,8 @@ BEGIN
         v_is_marriage := v_marriage_player_id IS NOT NULL;
 
         IF v_is_marriage THEN
-            -- Марьяж ждёт ответа соперника: взятка ещё не завершена.
+            -- Взятка с марьяжем не открывает новую: она доигрывается
+            -- ответом соперника (при 2 картах ответа ещё нет).
             v_start_new_trick := FALSE;
 
             SELECT card.suit
@@ -138,7 +149,7 @@ BEGIN
             INTO v_first_player_id
             FROM Moves move
             JOIN Players player ON player.id = move.player_id
-            WHERE player.game_id = p_game_id
+            WHERE player.game_id = v_game_id
             ORDER BY move.id DESC
             LIMIT 1;
         END IF;
@@ -147,7 +158,7 @@ BEGIN
             SELECT id
             INTO v_first_player_id
             FROM Players
-            WHERE game_id = p_game_id
+            WHERE game_id = v_game_id
               AND seat_number = 1;
         END IF;
     END IF;
@@ -174,7 +185,7 @@ BEGIN
         JOIN Cards card ON card.id = card_in_hand.card_id
         WHERE card_in_hand.player_id = v_player_id
           AND card.id = p_card_id
-          AND card.game_id = p_game_id
+          AND card.game_id = v_game_id
     ) THEN
         RETURN jsonb_build_object('error', 400, 'message', 'Этой карты нет на руке игрока');
     END IF;
@@ -226,18 +237,19 @@ BEGIN
     v_second_card_id := p_card_id;
 
     IF v_is_marriage THEN
+        -- Соперник побил марьяж, если положил старшую карту: козырь, когда
+        -- марьяж козырный, или карту той же масти, когда марьяж некозырный.
+        -- В обоих случаях нужна карта выше короля (10 или туз).
         SELECT CASE
             WHEN response_card.suit = current_round.trump_suit
                  AND v_marriage_suit <> current_round.trump_suit
                 THEN v_player_id
-            WHEN response_card.suit = current_round.trump_suit
-                 AND v_marriage_suit = current_round.trump_suit
-                 AND response_rank.points > 4
-                THEN v_player_id
-            WHEN response_card.suit = v_marriage_suit
-                 AND v_marriage_suit <> current_round.trump_suit
-                 AND response_rank.points > 4
-                THEN v_player_id
+            WHEN ((response_card.suit = current_round.trump_suit
+                   AND v_marriage_suit = current_round.trump_suit)
+               OR (response_card.suit = v_marriage_suit
+                   AND v_marriage_suit <> current_round.trump_suit))
+              AND response_rank.points > 4
+                THEN v_player_id --?? объединить со 2 веткой, поскольку они выполняют одно и тоже (выполнено)
             ELSE v_first_player_id
         END
         INTO v_winner_player_id
@@ -294,7 +306,7 @@ BEGIN
     v_deck_empty := NOT EXISTS (
         SELECT 1
         FROM Cards card
-        WHERE card.game_id = p_game_id
+        WHERE card.game_id = v_game_id
           AND NOT EXISTS (
               SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
           )
@@ -329,7 +341,7 @@ BEGIN
             INSERT INTO Cards_in_hand (player_id, card_id)
             SELECT v_winner_player_id, card.id
             FROM Cards card
-            WHERE card.game_id = p_game_id
+            WHERE card.game_id = v_game_id
               AND NOT EXISTS (
                   SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
               )
@@ -353,7 +365,7 @@ BEGIN
                 END,
                 card.id
             FROM Cards card
-            WHERE card.game_id = p_game_id
+            WHERE card.game_id = v_game_id
               AND NOT EXISTS (
                   SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
               )
@@ -372,7 +384,7 @@ BEGIN
     v_deck_empty := NOT EXISTS (
         SELECT 1
         FROM Cards card
-        WHERE card.game_id = p_game_id
+        WHERE card.game_id = v_game_id
           AND NOT EXISTS (
               SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
           )
@@ -388,7 +400,7 @@ BEGIN
     IF v_deck_empty AND EXISTS (
         SELECT 1
         FROM Players player
-        WHERE player.game_id = p_game_id
+        WHERE player.game_id = v_game_id
           AND NOT EXISTS (
               SELECT 1 FROM Cards_in_hand hand WHERE hand.player_id = player.id
           )
@@ -400,7 +412,7 @@ BEGIN
             max(CASE WHEN player.seat_number = 2 THEN player.round_score END)
         INTO v_p1_id, v_p1_score, v_p2_id, v_p2_score
         FROM Players player
-        WHERE player.game_id = p_game_id;
+        WHERE player.game_id = v_game_id;
 
         IF v_p1_score IS NOT DISTINCT FROM v_p2_score THEN
             RETURN jsonb_build_object(
@@ -424,13 +436,13 @@ BEGIN
         INTO v_game_points
         FROM Round_winner winner
         JOIN Rounds round_data ON round_data.id = winner.round_id
-        WHERE round_data.game_id = p_game_id
+        WHERE round_data.game_id = v_game_id
           AND winner.player_id = v_round_winner_id;
 
         SELECT points_to_win
         INTO v_points_to_win
         FROM Games
-        WHERE id = p_game_id;
+        WHERE id = v_game_id;
 
         IF v_game_points >= v_points_to_win THEN
             RETURN jsonb_build_object(

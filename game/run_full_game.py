@@ -301,14 +301,14 @@ def main():
                 raise RuntimeError("Неизвестный текущий игрок: {}".format(current_player_id))
 
             # Марьяж: только в начале взятки, при наличии пары и непустой колоде.
-            # За один ход — не больше одного марьяжа (проверяется в БД).
+            # Отдельной проверки «один марьяж за ход» нет: до ответа соперника
+            # ход невозможен.
             if state.get("current_trick") is None:
                 pair = find_marriage_pair(current_player_id)
                 if pair and not deck_is_empty(game_id, current_round_id):
                     jcall(
                         "declare_marriage",
                         current_token,
-                        game_id,
                         pair[0],
                         pair[1],
                     )
@@ -342,7 +342,7 @@ def main():
                     )
                 )
 
-            jcall("play_card", current_token, game_id, hand[0])
+            jcall("play_card", current_token, hand[0])
         else:
             raise RuntimeError("Партия не завершилась за 1000 шагов")
 
@@ -399,24 +399,33 @@ def main():
             (vera_fixture_id, king_id, vera_fixture_id, queen_id),
         )
 
-        jcall("declare_marriage", vera_token, fixture_game_id, king_id, queen_id)
+        jcall("declare_marriage", vera_token, king_id, queen_id)
         jcall("get_game_state", vera_token, fixture_game_id)
 
-        # Второй марьяж в том же ходу запрещён, даже если пара на руке.
-        # (Проверяется только когда в руке есть ещё одна K+Q одной масти.)
+        # Пока соперник не ответил на марьяж, второй марьяж физически
+        # невозможен: ход не передаётся. Проверяем, что за раунд в целом
+        # марьяжей можно объявить больше одного (ограничение «за ход»
+        # отдельно не проверяется — его обеспечивает порядок ходов).
         second_pair = find_marriage_pair(vera_fixture_id)
         if second_pair:
+            # Ход принадлежит Борису: любой марьяж Веры должен быть отклонён.
             repeat_marriage = jcall(
                 "declare_marriage",
                 vera_token,
-                fixture_game_id,
                 second_pair[0],
                 second_pair[1],
                 allow_error=True,
             )
+            if repeat_marriage is None:
+                last = out[-1] if out else {}
+                raise RuntimeError(
+                    "declare_marriage вне хода упала вместо 409: {!r}".format(
+                        last.get("error")
+                    )
+                )
             if not (isinstance(repeat_marriage, dict) and "error" in repeat_marriage):
                 raise RuntimeError(
-                    "Второй марьяж в том же ходу не был отклонён: {!r}".format(
+                    "Марьяж вне своего хода не был отклонён: {!r}".format(
                         repeat_marriage
                     )
                 )
@@ -424,20 +433,24 @@ def main():
         boris_hand = hand_card_ids(boris_fixture_id)
         if not boris_hand:
             raise RuntimeError("У Бориса нет карт для ответа на марьяж")
-        jcall("play_card", boris_token, fixture_game_id, boris_hand[0])
+
+        # Запоминаем руки непосредственно перед ответом Бориса. Борис сыграет
+        # одну карту и доберёт одну (нетто 0), а объявивший марьяж уже
+        # потратил две карты на столе и доберёт две (нетто +2).
+        vera_before = len(hand_card_ids(vera_fixture_id))
+        boris_before = len(hand_card_ids(boris_fixture_id))
+        jcall("play_card", boris_token, boris_hand[0])
 
         fixture_state = jcall("get_game_state", vera_token, fixture_game_id)
         trick_winner = fixture_state["last_completed_trick"]["winner_player_id"]
 
-        # Добор при марьяже: объявивший (vera) берёт 2 карты, соперник — 1.
-        # До взятки: vera потратила 2 карты (марьяж), boris — 1.
-        # Ожидаем: vera 6-2+2=6, boris 6-1+1=6.
         vera_hand_after = len(hand_card_ids(vera_fixture_id))
         boris_hand_after = len(hand_card_ids(boris_fixture_id))
-        if vera_hand_after != 6 or boris_hand_after != 6:
+        if vera_hand_after - vera_before != 2 or boris_hand_after - boris_before != 0:
             raise RuntimeError(
-                "Неверный добор при марьяже: vera={}, boris={} (ожидалось 6/6)"
-                .format(vera_hand_after, boris_hand_after)
+                "Неверный добор при марьяже: vera {}=>{}, boris {}=>{}"
+                .format(vera_before, vera_hand_after,
+                        boris_before, boris_hand_after)
             )
 
         # Фикстура шнапса: у победителя последней взятки ровно 66 очков.
@@ -475,13 +488,11 @@ def main():
         jcall(
             "play_card",
             tokens[probe_first],
-            schnapsen_probe_game_id,
             hand_card_ids(probe_first)[0],
         )
         jcall(
             "play_card",
             tokens[probe_second],
-            schnapsen_probe_game_id,
             hand_card_ids(probe_second)[0],
         )
         probe_state = jcall("get_game_state", vera_token, schnapsen_probe_game_id)

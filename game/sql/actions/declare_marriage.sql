@@ -1,6 +1,5 @@
 CREATE OR REPLACE FUNCTION schnapsen.declare_marriage(
     p_access_token TEXT,
-    p_game_id INT,
     p_king_card_id INT,
     p_queen_card_id INT
 )
@@ -11,6 +10,7 @@ SET search_path = pg_catalog, schnapsen, pg_temp AS $$
 DECLARE
     v_user_login VARCHAR(30);
     v_player_id INT;
+    v_game_id INT;
     v_round_id INT;
     v_trick_id INT;
     v_trump_suit VARCHAR(10);
@@ -22,35 +22,42 @@ DECLARE
     v_timeout_result JSONB;
     v_round_result JSONB;
 BEGIN
+    v_user_login := check_token(p_access_token);
+
+    IF v_user_login IS NULL THEN
+        RETURN jsonb_build_object('error', 401, 'message', 'Невалидный токен');
+    END IF;
+
+    -- Игра и игрок определяются по картам и токену: p_game_id больше не нужен.
+    SELECT king_card.game_id, king_hand.player_id
+    INTO v_game_id, v_player_id
+    FROM Cards king_card
+    JOIN Cards_in_hand king_hand ON king_hand.card_id = king_card.id
+    JOIN Players player ON player.id = king_hand.player_id
+    WHERE king_card.id = p_king_card_id
+      AND player.login = v_user_login;
+
+    IF v_game_id IS NULL THEN
+        RETURN jsonb_build_object('error', 404, 'message', 'Король не найден на руке игрока');
+    END IF;
+
     PERFORM 1
     FROM Games
-    WHERE id = p_game_id
+    WHERE id = v_game_id
     FOR UPDATE;
 
     IF NOT FOUND THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра не найдена');
     END IF;
 
-    v_user_login := check_token(p_access_token);
-
-    SELECT id
-    INTO v_player_id
-    FROM Players
-    WHERE game_id = p_game_id
-      AND login = v_user_login;
-
     SELECT round_data.id, round_data.trump_suit
     INTO v_round_id, v_trump_suit
     FROM Rounds round_data
-    WHERE round_data.game_id = p_game_id
+    WHERE round_data.game_id = v_game_id
     ORDER BY round_data.round_number DESC
     LIMIT 1;
 
-    IF v_user_login IS NULL THEN
-        RETURN jsonb_build_object('error', 401, 'message', 'Невалидный токен');
-    END IF;
-
-    IF v_player_id IS NULL OR v_round_id IS NULL THEN
+    IF v_round_id IS NULL THEN
         RETURN jsonb_build_object('error', 404, 'message', 'Игра или игрок не найдены');
     END IF;
 
@@ -62,13 +69,13 @@ BEGIN
         RETURN jsonb_build_object('error', 409, 'message', 'Раунд уже завершён');
     END IF;
 
-    v_timeout_result := resolve_turn_timeout(p_game_id);
+    v_timeout_result := resolve_turn_timeout(v_game_id);
 
     IF v_timeout_result IS NOT NULL THEN
         RETURN v_timeout_result;
     END IF;
 
-    v_round_result := get_round_result(p_game_id, v_round_id);
+    v_round_result := get_round_result(v_game_id, v_round_id);
 
     IF v_round_result ->> 'status' <> 'in_progress' THEN
         RETURN jsonb_build_object(
@@ -77,34 +84,27 @@ BEGIN
         );
     END IF;
 
-    -- Марьяж нельзя объявлять дважды за один ход: если в текущей
-    -- незавершённой взятке уже был марьяж (запись ещё не удалена),
-    -- второй объявлять нельзя. В следующем ходу — можно.
+    -- Бизнес-правило «один марьяж за ход» отдельно не проверяется: марьяж
+    -- кладёт две карты, и до ответа соперника ход невозможен. За раунд
+    -- марьяжей можно объявлять сколько угодно (выполнено).
+    -- Ниже — техническая защита: в таблице объявлений PK по round_id, поэтому
+    -- пока марьяж текущего хода не доигран (запись ещё не удалена), вторую
+    -- запись вставить нельзя. Возвращаем понятную ошибку вместо нарушения PK.
     IF EXISTS (
         SELECT 1
         FROM Schnapsen_declarations declaration
         WHERE declaration.round_id = v_round_id
-          AND declaration.point_declared IN (20, 40)
-          AND EXISTS (
-              SELECT 1
-              FROM Tricks trick
-              WHERE trick.round_id = v_round_id
-                AND trick.id = (
-                    SELECT max(latest.id)
-                    FROM Tricks latest
-                    WHERE latest.round_id = v_round_id
-                )
-                AND (SELECT count(*) FROM Cards_in_trick trick_card
-                     WHERE trick_card.trick_id = trick.id) = 2
-          )
     ) THEN
-        RETURN jsonb_build_object('error', 409, 'message', 'Марьяж уже объявлен в этом ходу');
+        RETURN jsonb_build_object(
+            'error', 409,
+            'message', 'Сначала нужно ответить на текущий марьяж'
+        );
     END IF;
 
     v_deck_empty := NOT EXISTS (
         SELECT 1
         FROM Cards card
-        WHERE card.game_id = p_game_id
+        WHERE card.game_id = v_game_id
           AND NOT EXISTS (
               SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
           )
@@ -131,7 +131,7 @@ BEGIN
           AND queen_card.id = p_queen_card_id
           AND king_card.rank = 'K'
           AND queen_card.rank = 'Q'
-          AND king_card.game_id = p_game_id
+          AND king_card.game_id = v_game_id
     ) THEN
         RETURN jsonb_build_object('error', 400, 'message', 'Нужны король и дама одной масти');
     END IF;
@@ -175,7 +175,7 @@ BEGIN
         INTO v_expected_player_id
         FROM Moves move
         JOIN Players player ON player.id = move.player_id
-        WHERE player.game_id = p_game_id
+        WHERE player.game_id = v_game_id
         ORDER BY move.id DESC
         LIMIT 1;
     END IF;
@@ -184,7 +184,7 @@ BEGIN
         SELECT id
         INTO v_expected_player_id
         FROM Players
-        WHERE game_id = p_game_id
+        WHERE game_id = v_game_id
           AND seat_number = 1;
     END IF;
 

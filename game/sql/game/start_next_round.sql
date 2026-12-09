@@ -51,8 +51,6 @@ BEGIN
     v_round_result := get_round_result(p_game_id, v_round_id);
 
     IF v_round_result ->> 'status' = 'in_progress' THEN
-        -- Скорее всего, параллельный вызов уже начал следующий раунд.
-        -- Не ошибка: клиент просто перечитает состояние.
         RETURN jsonb_build_object(
             'status', 'in_progress',
             'round_id', v_round_id,

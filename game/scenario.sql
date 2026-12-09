@@ -379,14 +379,12 @@ SELECT * FROM scenario_cards ORDER BY player_login;
 -- Ожидаем ошибку 409.
 SELECT schnapsen.play_card(
     (SELECT token FROM scenario_users WHERE login = 'boris'),
-    (SELECT game_id FROM scenario_games WHERE name = 'main'),
     (SELECT first_card_id FROM scenario_cards WHERE player_login = 'boris')
 ) AS result;
 
 -- Шаг 051. Карта Анны принадлежит ей и может быть сыграна первой.
 SELECT schnapsen.play_card(
     (SELECT token FROM scenario_users WHERE login = 'anna'),
-    (SELECT game_id FROM scenario_games WHERE name = 'main'),
     (SELECT first_card_id FROM scenario_cards WHERE player_login = 'anna')
 ) AS result;
 
@@ -418,7 +416,6 @@ FROM (
 -- Ожидаем ошибку 409.
 SELECT schnapsen.play_card(
     (SELECT token FROM scenario_users WHERE login = 'anna'),
-    (SELECT game_id FROM scenario_games WHERE name = 'main'),
     (
         SELECT hand.card_id
         FROM Cards_in_hand hand
@@ -433,7 +430,6 @@ SELECT schnapsen.play_card(
 -- Шаг 053. Борис отвечает своей картой.
 SELECT schnapsen.play_card(
     (SELECT token FROM scenario_users WHERE login = 'boris'),
-    (SELECT game_id FROM scenario_games WHERE name = 'main'),
     (SELECT first_card_id FROM scenario_cards WHERE player_login = 'boris')
 ) AS result;
 
@@ -509,7 +505,6 @@ SELECT COALESCE(
     (
         SELECT schnapsen.declare_marriage(
             pair.token,
-            (SELECT game_id FROM scenario_games WHERE name = 'main'),
             pair.king_id,
             pair.queen_id
         )
@@ -589,13 +584,14 @@ FROM (
     ) AS state
 ) game_state;
 
--- Шаг 077b. Второй марьяж в том же ходу запрещён, даже если у объявившего
--- есть ещё пара K+Q. В следующем ходу марьяж снова разрешён.
+-- Шаг 077b. Пока соперник не ответил на марьяж, ход не передаётся, поэтому
+-- второй марьяж в том же ходу невозможен без отдельной проверки. Шаг
+-- проверяет, что марьяж вне своего хода отклоняется (очередью, а не
+-- счётчиком марьяжей).
 SELECT COALESCE(
     (
         SELECT schnapsen.declare_marriage(
             users.token,
-            (SELECT game_id FROM scenario_games WHERE name = 'main'),
             couple.king_id,
             couple.queen_id
         )
@@ -643,13 +639,12 @@ SELECT jsonb_build_object(
 ) AS result;
 
 -- Шаг 079. Повторный марьяж в следующем ходу (после завершения марьяжной
--- взятки) разрешён: ограничение действует только на один ход, а не на весь
--- раунд. Если шаг 077 пропущен, шаг тоже пропускается.
+-- взятки) разрешён: ограничения на число марьяжей за раунд нет. Если шаг
+-- 077 пропущен, шаг тоже пропускается.
 SELECT COALESCE(
     (
         SELECT schnapsen.declare_marriage(
             users.token,
-            (SELECT game_id FROM scenario_games WHERE name = 'main'),
             couple.king_id,
             couple.queen_id
         )
@@ -759,7 +754,6 @@ WITH state AS MATERIALIZED (
 )
 SELECT schnapsen.play_card(
     users.token,
-    (SELECT game_id FROM scenario_games WHERE name = 'main'),
     999999
 ) AS result
 FROM state
