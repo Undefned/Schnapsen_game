@@ -83,11 +83,23 @@
     "examples": ["1"],
     "mutates": true
   },
+  "start_next_round": {
+    "title": "Начать следующий раунд",
+    "description": "Проверяет токен и участие в игре; если предыдущий раунд завершён, запускает новый раунд с раздачей карт.",
+    "examples": ["access_token", "1"],
+    "mutates": true
+  },
   "get_game_state": {
     "title": "Получить состояние игры",
     "description": "Возвращает личные карты игрока, участников, очки, очередь, взятки и таймер.",
     "examples": ["access_token", "1"],
     "mutates": true
+  },
+  "get_round_result": {
+    "title": "Результат раунда",
+    "description": "Возвращает статус раунда: in_progress, round_tied, round_finished, game_finished или not_found, а также победителя и счёт.",
+    "examples": ["1", "1"],
+    "mutates": false
   },
   "play_card": {
     "title": "Сыграть карту",

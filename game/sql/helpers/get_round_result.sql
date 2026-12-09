@@ -1,7 +1,7 @@
--- Определяет состояние раунда: идёт, завершён, ничья или завершена игра.
+-- Определяет состояние раунда: идёт, завершён, ничья или завершена игра
 -- Не меняет данные. Победитель раунда фиксируется в Round_winner теми
 -- функциями, которые завершают раунд (play_card, declare_schnapsen,
--- resolve_turn_timeout, leave_game).
+-- resolve_turn_timeout, leave_game)
 CREATE OR REPLACE FUNCTION schnapsen.get_round_result(
     p_game_id INT,
     p_round_id INT
