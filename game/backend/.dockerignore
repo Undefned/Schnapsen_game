@@ -1,0 +1,18 @@
+# Контекст сборки — корень game/ (нужен корневой .env), поэтому игнорируем всё лишнее.
+**/node_modules
+**/bin
+**/obj
+**/.git
+**/.vs
+**/dist
+**/__pycache__
+
+backend/README.md
+front
+functions-tester
+sql
+*.sql
+*.py
+*.json
+*.md
+docker-compose.yaml

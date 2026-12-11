@@ -22,6 +22,24 @@ services:
       retries: 30
       start_period: 10s
 
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${PGDATABASE:-schnapsen_66}
+      PGUSER: ${PGUSER:-gameuser}
+      PGPASSWORD: ${SCHNAPSEN_DB_PASSWORD:-schnapsen_demo}
+      ASPNETCORE_ENVIRONMENT: Production
+    ports:
+      - "${BACKEND_PORT:-8081}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
   functions-tester:
     build:
       context: ./functions-tester
