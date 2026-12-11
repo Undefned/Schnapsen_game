@@ -1,0 +1,21 @@
+# Контекст сборки бекенда — корень game/ (нужен корневой .env для образа).
+# Docker читает .dockerignore именно из корня контекста, поэтому этот файл
+# лежит здесь, а не только в backend/.
+# Артефакты сборки не попадают в образ: в контейнере obj/ и bin/ создаются заново.
+**/node_modules
+**/bin
+**/obj
+**/.git
+**/.vs
+**/.vscode
+**/__pycache__
+**/dist
+
+front
+functions-tester
+sql
+*.sql
+*.py
+*.md
+legacy-reference.html
+output*.json

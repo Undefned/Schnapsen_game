@@ -14,8 +14,16 @@
 \ir sql/game/join_game.sql
 \ir sql/game/start_round.sql
 \ir sql/game/start_next_round.sql
+\ir sql/game/get_lobby_state.sql
 \ir sql/game/get_game_state.sql
 \ir sql/actions/play_card.sql
 \ir sql/actions/declare_marriage.sql
 \ir sql/actions/declare_schnapsen.sql
 \ir sql/game/leave_game.sql
+\ir sql/game/cancel_game.sql
+\ir sql/invitations/send_invitation.sql
+\ir sql/invitations/get_incoming_invitations.sql
+\ir sql/invitations/accept_invitation.sql
+\ir sql/invitations/decline_invitation.sql
+\ir sql/invitations/get_online_players.sql
+

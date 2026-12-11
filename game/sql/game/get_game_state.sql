@@ -62,9 +62,15 @@ BEGIN
         RETURN jsonb_build_object('error', 403, 'message', 'Вы не участник этой игры');
     END IF;
 
-    -- если раунд не найден - 404
+    -- если раунд не найден - отдаём состояние комнаты ожидания
+    -- (игроки, карты после раздачи), а не ошибку: экран ожидания
+    -- опрашивает состояние игры до прихода второго игрока.
     IF v_current_round.id IS NULL THEN
-        RETURN jsonb_build_object('error', 404, 'message', 'Раунд ещё не начался');
+        IF v_player_id IS NULL THEN
+            RETURN jsonb_build_object('error', 403, 'message', 'Вы не участник этой игры');
+        END IF;
+
+        RETURN get_pre_round_state(p_access_token, p_game_id);
     END IF;
 
     -- собираем карты игрока в json-массив
@@ -99,6 +105,26 @@ BEGIN
     ) ORDER BY pl.seat_number), '[]'::jsonb)
     INTO v_players_state
     FROM Players pl WHERE pl.game_id = p_game_id;
+
+    -- Игрок без карт на руке и без сыгранных карт ещё не получил раздачу
+    -- (второй игрок только подключился). В таком случае руки пустые,
+    -- чтобы интерфейс не показывал пустой стол как «ход сделан».
+    IF jsonb_array_length(v_player_cards) = 0
+       AND NOT EXISTS (
+           SELECT 1
+           FROM Tricks trick
+           JOIN Cards_in_trick trick_card ON trick_card.trick_id = trick.id
+           WHERE trick.round_id = v_current_round.id
+       ) THEN
+        v_player_cards := '[]'::jsonb;
+
+        SELECT COALESCE(jsonb_agg(
+            player_state || jsonb_build_object('cards_count', 0)
+            ORDER BY player_state ->> 'seat_number'
+        ), '[]'::jsonb)
+        INTO v_players_state
+        FROM jsonb_array_elements(v_players_state) AS player_state;
+    END IF;
 
     -- Последняя взятка и её размер нужны для определения очереди.
     SELECT trick.id, count(trick_card.card_id), trick.winner_id
@@ -226,6 +252,11 @@ BEGIN
         'round_id', v_current_round.id,
         'round_number', v_current_round.round_number,
         'trump_suit', v_current_round.trump_suit,
+        'game_status', CASE
+            WHEN v_status = 'game_finished' THEN 'game_finished'
+            WHEN v_status = 'in_progress' THEN 'in_progress'
+            ELSE 'round_finished'
+        END,
         'move_time_limit', (SELECT move_time_limit FROM Games WHERE id = p_game_id),
         'move_started_at', v_move_started_at,
         'remaining_seconds', CASE

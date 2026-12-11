@@ -101,5 +101,6 @@ app.MapGet("/api/health", async (SqlFunctionExecutor db, CancellationToken cance
 
 app.MapAuthEndpoints();
 app.MapGameEndpoints();
+app.MapInvitationEndpoints();
 
 app.Run();

@@ -64,8 +64,14 @@ services:
     build:
       context: ./front
       dockerfile: Dockerfile
+      # Прод-адрес API вшивается в бандл на этапе сборки.
+      # В деве не задавайте VITE_API_URL — фронт пойдёт через Vite-прокси.
+      args:
+        VITE_API_URL: ${VITE_API_URL:-}
     ports:
       - "${FRONT_PORT:-8080}:80"
+    depends_on:
+      - backend
     restart: unless-stopped
 
 volumes:

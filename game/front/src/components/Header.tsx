@@ -1,12 +1,15 @@
 import { Brand } from "./Brand";
 
 type HeaderProps = {
+  login: string;
   onExit: () => void;
   onHome: () => void;
   onProfile: () => void;
 };
 
-export function Header({ onExit, onHome, onProfile }: HeaderProps) {
+const initials = (login: string) => (login || "??").slice(0, 2).toUpperCase();
+
+export function Header({ login, onExit, onHome, onProfile }: HeaderProps) {
   return (
     <header className="topbar">
       <Brand compact onClick={onHome} />
@@ -17,10 +20,10 @@ export function Header({ onExit, onHome, onProfile }: HeaderProps) {
           type="button"
           aria-label="Открыть профиль"
         >
-          <span className="avatar">МК</span>
+          <span className="avatar">{initials(login)}</span>
           <span>
-            <b>Max_Krams</b>
-            <small>ID: user_8841</small>
+            <b>{login}</b>
+            <small>онлайн</small>
           </span>
         </button>
         <button

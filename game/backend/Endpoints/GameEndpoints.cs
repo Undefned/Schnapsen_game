@@ -9,6 +9,63 @@ public static class GameEndpoints
     {
         var group = app.MapGroup("/api/games").WithTags("Games");
 
+        // Добавленные эндпоинты объявлены раньше /{gameId:int},
+        // чтобы «lobby» не пытались разобрать как int.
+        group.MapGet("/lobby", async (
+                HttpRequest request,
+                SqlFunctionExecutor db,
+                CancellationToken cancellationToken) =>
+            {
+                var token = request.GetAccessToken();
+                if (token is null)
+                {
+                    return ApiResults.MissingAccessToken();
+                }
+
+                var result = await db.CallAsync(
+                    "get_lobby_state",
+                    cancellationToken,
+                    SqlArgument.Text(token));
+                return result.ToMappedResult(GameStateMapper.MapLobbyState);
+            })
+            .WithName("GetLobbyState")
+            .WithSummary("Сводка по играм пользователя")
+            .WithDescription("schnapsen.get_lobby_state(p_access_token). "
+                             + "Возвращает { games: [{ game_id, status, players, ... }] }: "
+                             + "открытые комнаты, идущие и недавно завершённые игры.")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized);
+
+        group.MapGet("/{gameId:int}/raw", async (
+                int gameId,
+                HttpRequest request,
+                SqlFunctionExecutor db,
+                CancellationToken cancellationToken) =>
+            {
+                var token = request.GetAccessToken();
+                if (token is null)
+                {
+                    return ApiResults.MissingAccessToken();
+                }
+
+                var result = await db.CallAsync(
+                    "get_game_state",
+                    cancellationToken,
+                    SqlArgument.Text(token),
+                    SqlArgument.Int(gameId));
+
+                return result.ToHttpResult();
+            })
+            .WithName("GetRawGameState")
+            .WithSummary("Сырое состояние игры (без нормализации)")
+            .WithDescription("То же, что GET /api/games/{gameId}, но без нормализации undefined/null "
+                             + "и с исходными именами полей (my_cards, card_id, ...). "
+                             + "Полезно для отладки и инструментов тестирования.")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status404NotFound);
+
+
         group.MapPost("", async (
                 CreateGameRequest body,
                 HttpRequest request,
@@ -50,12 +107,13 @@ public static class GameEndpoints
                 }
 
                 var result = await db.CallAsync("get_available_games", cancellationToken, SqlArgument.Text(token));
-                return result.ToHttpResult();
+                return result.ToMappedResult(GameStateMapper.MapAvailableGames);
             })
             .WithName("GetAvailableGames")
             .WithSummary("Список открытых игр")
             .WithDescription("schnapsen.get_available_games(p_access_token). "
-                             + "Возвращает игры, в которых сейчас ровно один игрок.")
+                             + "Возвращает массив игр, в которых сейчас ровно один игрок "
+                             + "(SQL-функция при одной игре отдаёт объект — бекенд всегда отдаёт массив).")
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized);
 
@@ -77,13 +135,15 @@ public static class GameEndpoints
                     SqlArgument.Text(token),
                     SqlArgument.Int(gameId));
 
-                return result.ToHttpResult();
+                return result.ToMappedResult(GameStateMapper.MapGameState);
             })
             .WithName("GetGameState")
             .WithSummary("Состояние игры")
             .WithDescription("schnapsen.get_game_state(p_access_token, p_game_id). "
                              + "Возвращает руки, текущую взятку, очки, таймер, статус. "
-                             + "Внутри сам разрешает просрочку хода.")
+                             + "Внутри сам разрешает просрочку хода. "
+                             + "Пока раунд не начат — состояние комнаты ожидания. "
+                             + "Сырой JSON: GET /api/games/{gameId}/raw.")
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound);
@@ -145,6 +205,38 @@ public static class GameEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound);
 
+        group.MapDelete("/{gameId:int}", async (
+                int gameId,
+                HttpRequest request,
+                SqlFunctionExecutor db,
+                CancellationToken cancellationToken) =>
+            {
+                var token = request.GetAccessToken();
+                if (token is null)
+                {
+                    return ApiResults.MissingAccessToken();
+                }
+
+                var result = await db.CallAsync(
+                    "cancel_game",
+                    cancellationToken,
+                    SqlArgument.Text(token),
+                    SqlArgument.Int(gameId));
+
+                return result.ToHttpResult();
+            })
+            .WithName("CancelGame")
+            .WithSummary("Закрыть открытую комнату")
+            .WithDescription("schnapsen.cancel_game(p_access_token, p_game_id). "
+                             + "Удаляет игрока из комнаты, где он остался один "
+                             + "(кнопка «Выйти из игры» на экране ожидания). "
+                             + "Если игра уже началась — 409, используйте POST /leave.")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
+
         group.MapPost("/{gameId:int}/next-round", async (
                 int gameId,
                 HttpRequest request,
@@ -165,8 +257,7 @@ public static class GameEndpoints
 
                 return result.ToHttpResult();
             })
-            .WithName("StartNextRound")
-            .WithSummary("Начать следующий раунд")
+            .WithName("StartNextRound")            .WithSummary("Начать следующий раунд")
             .WithDescription("schnapsen.start_next_round(p_access_token, p_game_id). "
                              + "Если текущий раунд ещё идёт — вернёт его состояние, если игра окончена — результат игры.")
             .Produces(StatusCodes.Status200OK)

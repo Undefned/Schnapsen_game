@@ -53,7 +53,14 @@ BEGIN
         SELECT count(*)
         FROM Players player
         WHERE player.game_id = game.id
-    ) = 1;
+    ) = 1
+    -- Комната с одним игроком после выхода соперника (leave_game) — не
+    -- открытая игра, в неё нельзя сесть: у неё уже есть раунд и история.
+    AND NOT EXISTS (
+        SELECT 1
+        FROM Rounds round_data
+        WHERE round_data.game_id = game.id
+    );
 
     RETURN available_games;
 END

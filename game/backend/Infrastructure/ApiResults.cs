@@ -30,6 +30,24 @@ public static class ApiResults
         return Results.Json(node);
     }
 
+    /// <summary>
+    /// Почти как ToHttpResult, но успешный ответ превращается в явный DTO
+    /// (согласованные имена полей, все поля присутствуют, null вместо undefined).
+    /// Если разобрать структуру не удалось — отдаётся исходный JSON.
+    /// </summary>
+    public static IResult ToMappedResult<TDto>(this JsonNode? node, Func<JsonNode?, TDto?> map)
+        where TDto : class
+    {
+        if (node is JsonObject jsonObject
+            && jsonObject.TryGetPropertyValue("error", out var errorNode)
+            && TryReadStatusCode(errorNode, out var statusCode))
+        {
+            return Results.Json(jsonObject, statusCode: statusCode);
+        }
+
+        return map(node) is { } dto ? Results.Json(dto) : Results.Json(node);
+    }
+
     private static bool TryReadStatusCode(JsonNode? node, out int statusCode)
     {
         statusCode = 0;

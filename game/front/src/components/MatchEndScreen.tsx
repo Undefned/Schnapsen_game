@@ -1,11 +1,19 @@
 type MatchEndScreenProps = {
   result: "victory" | "defeat";
+  mePoints: number;
+  opponentPoints: number;
+  targetPoints: number;
+  roundsPlayed: number;
   onLobby: () => void;
   onRematch: () => void;
 };
 
 export function MatchEndScreen({
   result,
+  mePoints,
+  opponentPoints,
+  targetPoints,
+  roundsPlayed,
   onLobby,
   onRematch,
 }: MatchEndScreenProps) {
@@ -20,26 +28,26 @@ export function MatchEndScreen({
         <h2>
           {won ? (
             <>
-              Вы <b>7</b> — Соперник <b>3</b>
+              Вы <b>{mePoints}</b> — Соперник <b>{opponentPoints}</b>
             </>
           ) : (
             <>
-              Вы <b>3</b> — Соперник <b>7</b>
+              Вы <b>{mePoints}</b> — Соперник <b>{opponentPoints}</b>
             </>
           )}
         </h2>
         <div className="match-stat-row">
           <div>
-            <b>6</b>
+            <b>{roundsPlayed}</b>
             <small>раундов</small>
           </div>
           <div>
-            <b>68</b>
-            <small>сред. счёт</small>
+            <b>{targetPoints}</b>
+            <small>до победы</small>
           </div>
           <div>
-            <b>2</b>
-            <small>марьяжа</small>
+            <b>{mePoints + opponentPoints}</b>
+            <small>побед в раундах</small>
           </div>
         </div>
         <div className="match-end-actions">
