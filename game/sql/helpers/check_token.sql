@@ -1,4 +1,7 @@
--- Проверяет валидность access_token
+-- Проверка access_token.
+-- ВАЖНО: access_expires/refresh_expires в таблице Tokens хранятся как TIMESTAMP без таймзоны в UTC.
+-- Поэтому сравниваем с (clock_timestamp() AT TIME ZONE 'UTC'), а не с clock_timestamp()
+-- (иначе на сервере с таймзоной, отличной от UTC, токен "живёт" неправильное время).
 CREATE OR REPLACE FUNCTION schnapsen.check_token(p_access_token TEXT)
 RETURNS VARCHAR(30)
 LANGUAGE plpgsql SECURITY DEFINER
@@ -16,7 +19,7 @@ BEGIN
     INTO token_login
     FROM Tokens
     WHERE access_token = p_access_token
-      AND access_expires > clock_timestamp();
+      AND access_expires > (clock_timestamp() AT TIME ZONE 'UTC');
 
     RETURN token_login;
 END;

@@ -32,6 +32,9 @@ services:
       PGDATABASE: ${PGDATABASE:-schnapsen_66}
       PGUSER: ${PGUSER:-gameuser}
       PGPASSWORD: ${SCHNAPSEN_DB_PASSWORD:-schnapsen_demo}
+      # Сроки жизни токенов (см. sql/helpers/generate_tokens.sql): access 7 дней, refresh 30 дней.
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-7 days}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-30 days}
       ASPNETCORE_ENVIRONMENT: Production
     ports:
       - "${BACKEND_PORT:-8081}:8080"

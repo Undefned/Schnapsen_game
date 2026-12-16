@@ -32,6 +32,11 @@ public static class PostgresConnection
             : new NpgsqlConnectionStringBuilder(explicitConnectionString);
 
         builder.ApplicationName = "schnapsen-backend";
+        // Все TIMESTAMP-поля в схеме (access_expires, refresh_expires и т.п.) хранятся в UTC.
+        // Сессия тоже должна быть в UTC, иначе check_token и generate_tokens сравнивают время
+        // с локальной таймзоной сервера. TTL передаётся из docker-compose (ACCESS_TOKEN_TTL / REFRESH_TOKEN_TTL).
+        builder.Timezone = "UTC";
+        builder.Options = $"-c timezone=UTC -c schnapsen.access_token_ttl={Ttl("ACCESS_TOKEN_TTL", "7 days")} -c schnapsen.refresh_token_ttl={Ttl("REFRESH_TOKEN_TTL", "30 days")}";
 
         if (Variable("PGHOST") is { } host)
         {
@@ -113,5 +118,21 @@ public static class PostgresConnection
     {
         var value = Environment.GetEnvironmentVariable(name);
         return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    /// <summary>
+    /// TTL токенов: из окружения (ACCESS_TOKEN_TTL / REFRESH_TOKEN_TTL), иначе значение по умолчанию.
+    /// Формат — INTERVAL PostgreSQL: "7 days", "30 days", "1 hour". В -c значение пишется без пробелов
+    /// (7days), т.к. PostgreSQL разбивает аргументы -c по пробелам.
+    /// </summary>
+    private static string Ttl(string name, string fallback)
+    {
+        var value = Variable(name) ?? fallback;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(value, @"^[0-9a-zA-Z_ ]+$"))
+        {
+            value = fallback;
+        }
+
+        return value.Replace(" ", string.Empty);
     }
 }

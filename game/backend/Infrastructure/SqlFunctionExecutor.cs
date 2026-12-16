@@ -17,6 +17,8 @@ public sealed class SqlFunctionExecutor : IAsyncDisposable
     private readonly NpgsqlDataSource _dataSource;
     private readonly ILogger<SqlFunctionExecutor> _logger;
 
+    public NpgsqlDataSource DataSource => _dataSource;
+
     public SqlFunctionExecutor(IConfiguration configuration, ILogger<SqlFunctionExecutor> logger)
     {
         _logger = logger;
@@ -36,6 +38,8 @@ public sealed class SqlFunctionExecutor : IAsyncDisposable
         var placeholders = string.Join(", ", arguments.Select((_, index) => $"${index + 1}"));
         var sql = $"SELECT schnapsen.{functionName}({placeholders}) AS result";
 
+        // TTL токенов передаём в SQL-функцию generate_tokens через настройки сессии
+        // (см. PostgresConnection.Build -> Options=-c timezone=UTC).
         await using var command = _dataSource.CreateCommand(sql);
         foreach (var argument in arguments)
         {

@@ -10,6 +10,8 @@ var builder = WebApplication.CreateBuilder(args);
 PostgresConnection.LoadDotEnv(builder.Configuration);
 
 builder.Services.AddSingleton<SqlFunctionExecutor>();
+builder.Services.AddSingleton<TokenRotationService>(sp =>
+    new TokenRotationService(sp.GetRequiredService<SqlFunctionExecutor>().DataSource));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -43,7 +45,8 @@ builder.Services.AddCors(options =>
     options.AddDefaultPolicy(policy => policy
         .AllowAnyOrigin()
         .AllowAnyHeader()
-        .AllowAnyMethod());
+        .AllowAnyMethod()
+        .WithExposedHeaders(TokenRotationMiddleware.AccessTokenHeader));
 });
 
 var app = builder.Build();
@@ -55,6 +58,8 @@ app.UseSwaggerUI(options =>
 });
 
 app.UseCors();
+
+app.UseMiddleware<TokenRotationMiddleware>();
 
 app.Use(async (context, next) =>
 {
