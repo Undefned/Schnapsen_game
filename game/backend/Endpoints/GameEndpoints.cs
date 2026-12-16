@@ -36,35 +36,35 @@ public static class GameEndpoints
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized);
 
-        group.MapGet("/{gameId:int}/raw", async (
-                int gameId,
-                HttpRequest request,
-                SqlFunctionExecutor db,
-                CancellationToken cancellationToken) =>
-            {
-                var token = request.GetAccessToken();
-                if (token is null)
-                {
-                    return ApiResults.MissingAccessToken();
-                }
-
-                var result = await db.CallAsync(
-                    "get_game_state",
-                    cancellationToken,
-                    SqlArgument.Text(token),
-                    SqlArgument.Int(gameId));
-
-                return result.ToHttpResult();
-            })
-            .WithName("GetRawGameState")
-            .WithSummary("Сырое состояние игры (без нормализации)")
-            .WithDescription("То же, что GET /api/games/{gameId}, но без нормализации undefined/null "
-                             + "и с исходными именами полей (my_cards, card_id, ...). "
-                             + "Полезно для отладки и инструментов тестирования.")
-            .Produces(StatusCodes.Status200OK)
-            .Produces(StatusCodes.Status401Unauthorized)
-            .Produces(StatusCodes.Status404NotFound);
-
+        // GET /api/games/{gameId}/raw отключён: для игры он не нужен, состояние отдаёт GET /api/games/{gameId}.
+        // group.MapGet("/{gameId:int}/raw", async (
+        //         int gameId,
+        //         HttpRequest request,
+        //         SqlFunctionExecutor db,
+        //         CancellationToken cancellationToken) =>
+        //     {
+        //         var token = request.GetAccessToken();
+        //         if (token is null)
+        //         {
+        //             return ApiResults.MissingAccessToken();
+        //         }
+        //
+        //         var result = await db.CallAsync(
+        //             "get_game_state",
+        //             cancellationToken,
+        //             SqlArgument.Text(token),
+        //             SqlArgument.Int(gameId));
+        //
+        //         return result.ToHttpResult();
+        //     })
+        //     .WithName("GetRawGameState")
+        //     .WithSummary("Сырое состояние игры (без нормализации)")
+        //     .WithDescription("То же, что GET /api/games/{gameId}, но без нормализации undefined/null "
+        //                      + "и с исходными именами полей (my_cards, card_id, ...). "
+        //                      + "Полезно для отладки и инструментов тестирования.")
+        //     .Produces(StatusCodes.Status200OK)
+        //     .Produces(StatusCodes.Status401Unauthorized)
+        //     .Produces(StatusCodes.Status404NotFound);
 
         group.MapPost("", async (
                 CreateGameRequest body,
