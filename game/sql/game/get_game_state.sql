@@ -26,6 +26,8 @@ DECLARE
     v_round_winner_id INT;
     v_game_points INT;
     v_next_round TEXT;
+    v_last_round_info JSONB;
+    v_game_over BOOLEAN := FALSE;
 BEGIN
     -- проверяем токен и получаем логин
     v_user_login := check_token(p_access_token);
@@ -223,6 +225,128 @@ BEGIN
         v_next_round := v_round_result ->> 'next_round';
     END IF;
 
+    -- Матч завершён сдачей (leave_game): победитель матча записан в Game_winner.
+    -- v_status не меняем: в ответе нужны настоящие status/round_winner_player_id/game_points раунда,
+    -- а winner_player_id берём из Game_winner.
+    v_game_over := EXISTS (SELECT 1 FROM Game_winner WHERE game_id = p_game_id);
+    IF v_game_over THEN
+        v_next_round := NULL;
+    END IF;
+
+    -- Авто-старт следующего раунда: раунд завершён (или ничья), но игра ещё не окончена.
+    -- Никаких подтверждений от игроков: просто начинаем новый раунд и возвращаем уже его состояние.
+    IF NOT v_game_over
+       AND v_status IN ('round_finished', 'round_tied')
+       AND COALESCE(v_game_points, 0) < (SELECT points_to_win FROM Games WHERE id = p_game_id)
+       AND (SELECT count(*) FROM Players player WHERE player.game_id = p_game_id) = 2 THEN
+        -- итог завершившегося раунда (со счётом ДО обнуления в start_round)
+        v_last_round_info := jsonb_build_object(
+            'round_id', v_current_round.id,
+            'round_number', v_current_round.round_number,
+            'status', v_status,
+            'winner_player_id', v_round_winner_id,
+            'game_points', v_game_points,
+            'end_reason', CASE
+                WHEN v_timeout_result IS NOT NULL THEN v_timeout_result ->> 'reason'
+                WHEN v_status = 'round_tied' THEN 'tie'
+                ELSE NULL
+            END,
+            'scores', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                'player_id', player.id,
+                'login', player.login,
+                'seat_number', player.seat_number,
+                'round_score', player.round_score
+            ) ORDER BY player.seat_number), '[]'::jsonb)
+            FROM Players player
+            WHERE player.game_id = p_game_id),
+            'next_round', NULL
+        );
+
+        v_next_round := NULL;
+        PERFORM start_round(p_game_id);
+
+        SELECT *
+        INTO v_current_round
+        FROM Rounds
+        WHERE game_id = p_game_id
+        ORDER BY round_number DESC
+        LIMIT 1;
+
+        v_round_result := get_round_result(p_game_id, v_current_round.id);
+        v_status := v_round_result ->> 'status';
+        v_round_winner_id := (v_round_result ->> 'round_winner_player_id')::INT;
+        v_game_points := (v_round_result ->> 'game_points')::INT;
+        v_next_round := v_round_result ->> 'next_round';
+
+        -- пересчитываем состояние под новый раунд
+        v_player_cards := COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'card_id', card.id,
+                'rank', card.rank,
+                'suit', card.suit,
+                'points', rank_data.points
+            ) ORDER BY card.id)
+            FROM Cards_in_hand hand
+            JOIN Cards card ON card.id = hand.card_id
+            JOIN Ranks rank_data ON rank_data.rank = card.rank
+            WHERE hand.player_id = v_player_id
+        ), '[]'::jsonb);
+
+        SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'player_id', player.id,
+            'login', player.login,
+            'seat_number', player.seat_number,
+            'round_score', player.round_score,
+            'cards_count', (SELECT count(*) FROM Cards_in_hand hand WHERE hand.player_id = player.id),
+            'rounds_won', (SELECT count(*)
+                           FROM Round_winner winner
+                           JOIN Rounds round_data ON round_data.id = winner.round_id
+                           WHERE round_data.game_id = p_game_id
+                             AND winner.player_id = player.id)
+        ) ORDER BY player.seat_number), '[]'::jsonb)
+        INTO v_players_state
+        FROM Players player
+        WHERE player.game_id = p_game_id;
+
+        SELECT trick.id, count(trick_card.card_id), trick.winner_id
+        INTO v_last_trick_id, v_last_trick_card_count, v_last_trick_winner_id
+        FROM Tricks trick
+        LEFT JOIN Cards_in_trick trick_card ON trick_card.trick_id = trick.id
+        WHERE trick.round_id = v_current_round.id
+        GROUP BY trick.id, trick.winner_id
+        ORDER BY trick.id DESC
+        LIMIT 1;
+
+        v_last_trick_id := COALESCE(v_last_trick_id, 0);
+        v_last_trick_card_count := COALESCE(v_last_trick_card_count, 0);
+        v_marriage_pending := FALSE;
+
+        v_current_trick := NULL;
+        v_last_completed_trick := NULL;
+
+        -- первый ход нового раунда: start_round записал ход первого игрока в Moves
+        SELECT move.player_id, move.start_time
+        INTO v_current_player_id, v_move_started_at
+        FROM Moves move
+        JOIN Players player ON player.id = move.player_id
+        WHERE player.game_id = p_game_id
+        ORDER BY move.id DESC
+        LIMIT 1;
+
+        IF v_current_player_id IS NULL THEN
+            SELECT player.id
+            INTO v_current_player_id
+            FROM Players player
+            WHERE player.game_id = p_game_id
+              AND player.seat_number = 1;
+        END IF;
+
+        -- уведомление о завершении раунда: кто выиграл и какой был счёт.
+        -- ВАЖНО: счёт старого раунда берём ДО start_round (start_round обнуляет round_score),
+        -- поэтому v_last_round_info собирается в блоке авто-старта ДО вызова start_round.
+        -- (здесь ничего не делаем: v_last_round_info уже заполнен выше)
+    END IF;
+
     IF v_status <> 'in_progress' THEN
         v_current_player_id := NULL;
     END IF;
@@ -253,6 +377,7 @@ BEGIN
         'round_number', v_current_round.round_number,
         'trump_suit', v_current_round.trump_suit,
         'game_status', CASE
+            WHEN v_game_over THEN 'game_finished'
             WHEN v_status = 'game_finished' THEN 'game_finished'
             WHEN v_status = 'in_progress' THEN 'in_progress'
             ELSE 'round_finished'
@@ -284,13 +409,16 @@ BEGIN
         'game_points', v_game_points,
         'status', v_status,
         'next_round', v_next_round,
+        'last_round', v_last_round_info,
         'end_reason', CASE
+            WHEN v_game_over THEN 'left_game'
             WHEN v_timeout_result IS NOT NULL THEN v_timeout_result ->> 'reason'
             WHEN v_status = 'round_tied' THEN 'tie'
             ELSE NULL
         END,
         'timed_out_player_id', (v_timeout_result ->> 'timed_out_player_id')::INT,
         'winner_player_id', CASE
+            WHEN v_game_over THEN (SELECT player_id FROM Game_winner WHERE game_id = p_game_id)
             WHEN v_status IN ('round_finished', 'game_finished') THEN v_round_winner_id
             ELSE NULL
         END

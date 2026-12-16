@@ -198,9 +198,11 @@ public static class GameEndpoints
                 return result.ToHttpResult();
             })
             .WithName("LeaveGame")
-            .WithSummary("Покинуть игру")
+            .WithSummary("Покинуть игру (сдаться)")
             .WithDescription("schnapsen.leave_game(p_access_token, p_game_id). "
-                             + "Для второго игрока считается техническим поражением в раунде.")
+                             + "В открытой комнате — просто выходит из неё (room_left). "
+                             + "В идущей игре — сдача: матч завершается (status=game_finished, reason=left_game), "
+                             + "победитель — соперник; игроки из игры не удаляются.")
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound);
@@ -237,34 +239,10 @@ public static class GameEndpoints
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict);
 
-        group.MapPost("/{gameId:int}/next-round", async (
-                int gameId,
-                HttpRequest request,
-                SqlFunctionExecutor db,
-                CancellationToken cancellationToken) =>
-            {
-                var token = request.GetAccessToken();
-                if (token is null)
-                {
-                    return ApiResults.MissingAccessToken();
-                }
-
-                var result = await db.CallAsync(
-                    "start_next_round",
-                    cancellationToken,
-                    SqlArgument.Text(token),
-                    SqlArgument.Int(gameId));
-
-                return result.ToHttpResult();
-            })
-            .WithName("StartNextRound")            .WithSummary("Начать следующий раунд")
-            .WithDescription("schnapsen.start_next_round(p_access_token, p_game_id). "
-                             + "Если текущий раунд ещё идёт — вернёт его состояние, если игра окончена — результат игры.")
-            .Produces(StatusCodes.Status200OK)
-            .Produces(StatusCodes.Status401Unauthorized)
-            .Produces(StatusCodes.Status403Forbidden)
-            .Produces(StatusCodes.Status404NotFound)
-            .Produces(StatusCodes.Status409Conflict);
+        // POST /api/games/{gameId}/next-round удалён: следующий раунд стартует автоматически
+        // внутри get_game_state, как только предыдущий завершён (или ничья), а игра не окончена.
+        // Итог завершившегося раунда приходит в поле last_round.
+        // group.MapPost("/{gameId:int}/next-round", ...);
 
         group.MapPost("/play-card", async (
                 PlayCardRequest body,

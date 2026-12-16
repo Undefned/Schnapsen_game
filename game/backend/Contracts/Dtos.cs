@@ -71,12 +71,35 @@ public sealed record GameStateDto
     /// <summary>tie | move_timeout | ... — причина завершения раунда.</summary>
     public string? EndReason { get; init; }
 
+    /// <summary>
+    /// Итог только что завершившегося раунда (показывается 5 секунд модальным окном).
+    /// Заполнен, когда раунд завершён, но игра продолжается и следующий раунд уже стартовал
+    /// автоматически. Для game_finished — null (итог в winner_player_id/game_points).
+    /// </summary>
+    public LastRoundDto? LastRound { get; init; }
+
     public int? TimedOutPlayerId { get; init; }
 
     public int? WinnerPlayerId { get; init; }
 
     public bool IsMyTurn => Status == "in_progress" && CurrentPlayerId == MyPlayerId;
 }
+
+/// <summary>Итог завершившегося раунда (поле last_round в ответе get_game_state).</summary>
+public sealed record LastRoundDto(
+    int RoundId,
+    int RoundNumber,
+    string Status,
+    int? WinnerPlayerId,
+    int? GamePoints,
+    string? EndReason,
+    IReadOnlyList<LastRoundPlayerScoreDto> Scores);
+
+public sealed record LastRoundPlayerScoreDto(
+    int PlayerId,
+    string Login,
+    int SeatNumber,
+    int RoundScore);
 
 public sealed record AvailableGameDto(
     int GameId,
@@ -170,6 +193,20 @@ public static class GameStateMapper
             GamePoints = obj.Int("game_points"),
             NextRound = obj.String("next_round"),
             EndReason = obj.String("end_reason"),
+            LastRound = obj.Object("last_round") is { } lastRound
+                ? new LastRoundDto(
+                    lastRound.Int("round_id") ?? 0,
+                    lastRound.Int("round_number") ?? 0,
+                    lastRound.String("status") ?? "round_finished",
+                    lastRound.Int("winner_player_id"),
+                    lastRound.Int("game_points"),
+                    lastRound.String("end_reason"),
+                    lastRound.Array("scores").OfType<JsonObject>().Select(score => new LastRoundPlayerScoreDto(
+                        score.Int("player_id") ?? 0,
+                        score.String("login") ?? string.Empty,
+                        score.Int("seat_number") ?? 0,
+                        score.Int("round_score") ?? 0)).ToList())
+                : null,
             TimedOutPlayerId = obj.Int("timed_out_player_id"),
             WinnerPlayerId = obj.Int("winner_player_id")
         };

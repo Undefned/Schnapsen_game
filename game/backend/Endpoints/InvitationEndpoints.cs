@@ -25,16 +25,20 @@ public static class InvitationEndpoints
                     "send_invitation",
                     cancellationToken,
                     SqlArgument.Text(token),
-                    SqlArgument.Text(body.ToLogin));
+                    SqlArgument.Text(body.ToLogin),
+                    SqlArgument.NullableInt(body.MoveTimeLimit),
+                    SqlArgument.NullableInt(body.PointsToWin));
 
                 return result.ToMappedResult(GameStateMapper.MapSendInvitation);
             })
             .WithName("SendInvitation")
             .WithSummary("Пригласить игрока")
-            .WithDescription("schnapsen.send_invitation(p_access_token, p_to_login). "
+            .WithDescription("schnapsen.send_invitation(p_access_token, p_to_login, p_move_time_limit, p_points_to_win). "
                              + "status = pending | offline | matched. "
-                             + "matched означает, что у игрока уже было встречное приглашение: "
-                             + "создаётся игра и вызывающий сразу в ней.")
+                             + "moveTimeLimit и pointsToWin необязательны: если не переданы — берутся параметры "
+                             + "последней игры приглашающего, иначе 30 сек на ход и 2 победы. "
+                             + "matched: у игрока уже было встречное приглашение — создаётся игра с параметрами "
+                             + "первого приглашения, и вызывающий сразу в ней.")
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status401Unauthorized)
@@ -113,7 +117,8 @@ public static class InvitationEndpoints
             .WithName("AcceptInvitation")
             .WithSummary("Принять приглашение")
             .WithDescription("schnapsen.accept_invitation(p_access_token, p_invitation_id). "
-                             + "Создаёт игру с параметрами приглашающего и сразу садит второго игрока.")
+                             + "Создаёт игру с параметрами приглашения (или последней игры приглашающего, иначе 30/2) "
+                             + "и сразу садит второго игрока.")
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound);

@@ -37,19 +37,20 @@ BEGIN
     v_game_id := v_invitation.game_id;
 
     IF v_game_id IS NULL THEN
-        SELECT move_time_limit, points_to_win
-        INTO v_move_time_limit, v_points_to_win
-        FROM Games game
-        JOIN Players player ON player.game_id = game.id
-        WHERE player.login = v_invitation.from_login
-          AND player.seat_number = 1
-        ORDER BY game.id DESC
-        LIMIT 1;
-
-        IF v_move_time_limit IS NULL THEN
-            v_move_time_limit := 30;
-            v_points_to_win := 7;
+        -- Параметры игры из приглашения; если не заданы — последняя игра приглашающего; иначе 30/2.
+        IF v_invitation.move_time_limit IS NULL OR v_invitation.points_to_win IS NULL THEN
+            SELECT move_time_limit, points_to_win
+            INTO v_move_time_limit, v_points_to_win
+            FROM Games game
+            JOIN Players player ON player.game_id = game.id
+            WHERE player.login = v_invitation.from_login
+              AND player.seat_number = 1
+            ORDER BY game.id DESC
+            LIMIT 1;
         END IF;
+
+        v_move_time_limit := COALESCE(v_invitation.move_time_limit, v_move_time_limit, 30);
+        v_points_to_win := COALESCE(v_invitation.points_to_win, v_points_to_win, 2);
 
         INSERT INTO Games (move_time_limit, points_to_win)
         VALUES (v_move_time_limit, v_points_to_win)
@@ -61,6 +62,11 @@ BEGIN
         UPDATE Invitations
         SET game_id = v_game_id
         WHERE id = v_invitation.id;
+    ELSE
+        SELECT move_time_limit, points_to_win
+        INTO v_move_time_limit, v_points_to_win
+        FROM Games
+        WHERE id = v_game_id;
     END IF;
 
     UPDATE Invitations

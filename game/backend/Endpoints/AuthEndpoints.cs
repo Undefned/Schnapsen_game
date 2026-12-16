@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Schnapsen.Backend.Contracts;
 using Schnapsen.Backend.Infrastructure;
 
@@ -20,12 +21,12 @@ public static class AuthEndpoints
                     SqlArgument.Text(body.Login),
                     SqlArgument.Text(body.Password));
 
-                return result.ToHttpResult();
+                return await WithGamesAsync(result, db, cancellationToken);
             })
             .WithName("RegisterUser")
             .WithSummary("Регистрация пользователя")
             .WithDescription("schnapsen.register_user(p_login, p_password). "
-                             + "Возвращает access_token, refresh_token и данные пользователя. "
+                             + "Возвращает access_token, refresh_token, сроки и список игр пользователя (games). "
                              + "Токены нигде не надо передавать в заголовке.")
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status400BadRequest)
@@ -42,12 +43,12 @@ public static class AuthEndpoints
                     SqlArgument.Text(body.Login),
                     SqlArgument.Text(body.Password));
 
-                return result.ToHttpResult();
+                return await WithGamesAsync(result, db, cancellationToken);
             })
             .WithName("LoginUser")
             .WithSummary("Вход в аккаунт")
             .WithDescription("schnapsen.login_user(p_login, p_password). "
-                             + "Возвращает access_token и refresh_token.")
+                             + "Возвращает access_token, refresh_token, сроки и список игр пользователя (games).")
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status403Forbidden);
 
@@ -92,5 +93,42 @@ public static class AuthEndpoints
             .Produces(StatusCodes.Status401Unauthorized);
 
         return app;
+    }
+
+    /// <summary>
+    /// register_user/login_user возвращают только токены. Дополняем ответ списком игр:
+    ///   games     — все игры пользователя (lobby: открытые, идущие, завершённые);
+    ///   available — открытые игры (где ровно один игрок), куда можно присоединиться.
+    /// Если играть не во что/негде — пустые массивы.
+    /// При ошибке (result содержит error) ничего не дополняем и отдаём как есть.
+    /// </summary>
+    private static async Task<IResult> WithGamesAsync(
+        JsonNode? authResult,
+        SqlFunctionExecutor db,
+        CancellationToken cancellationToken)
+    {
+        if (authResult is not JsonObject authObject || authObject.ContainsKey("error"))
+        {
+            return authResult.ToHttpResult();
+        }
+
+        var accessToken = authObject["access_token"]?.GetValue<string>();
+        if (string.IsNullOrEmpty(accessToken))
+        {
+            return authResult.ToHttpResult();
+        }
+
+        var lobby = await db.CallAsync("get_lobby_state", cancellationToken, SqlArgument.Text(accessToken));
+        var available = await db.CallAsync("get_available_games", cancellationToken, SqlArgument.Text(accessToken));
+
+        authObject["games"] = GameStateMapper.MapLobbyState(lobby)?.Games is { } games
+            ? System.Text.Json.JsonSerializer.SerializeToNode(games)
+            : new JsonArray();
+
+        authObject["available"] = GameStateMapper.MapAvailableGames(available) is { } openGames
+            ? System.Text.Json.JsonSerializer.SerializeToNode(openGames)
+            : new JsonArray();
+
+        return authObject.ToHttpResult();
     }
 }

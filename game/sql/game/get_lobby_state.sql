@@ -129,6 +129,7 @@ BEGIN
             game.id AS game_id,
             CASE
                 WHEN round_data.id IS NULL THEN 'waiting_for_opponent'
+                WHEN EXISTS (SELECT 1 FROM Game_winner gw WHERE gw.game_id = game.id) THEN 'game_finished'
                 WHEN round_result ->> 'status' = 'in_progress' THEN 'in_progress'
                 WHEN round_result ->> 'status' = 'game_finished' THEN 'game_finished'
                 ELSE 'round_finished'
@@ -177,12 +178,8 @@ BEGIN
             SELECT computed.result AS round_result
         ) round_state
         WHERE my_player.login = v_user_login
-          -- Игры, где остался только приглашающий, остаются в списке
-          -- открытых игр, а не в истории.
-          AND (
-              round_data.id IS NOT NULL
-              OR (SELECT count(*) FROM Players player WHERE player.game_id = game.id) = 2
-          )
+          -- Показываем все игры пользователя: открытые комнаты, идущие и завершённые.
+          -- Открытые (без раунда) игры больше не скрываются.
     ) summary;
 
     RETURN jsonb_build_object('games', v_games);

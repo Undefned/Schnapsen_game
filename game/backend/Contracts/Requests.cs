@@ -10,4 +10,7 @@ public sealed record PlayCardRequest(int CardId);
 
 public sealed record DeclareMarriageRequest(int KingCardId, int QueenCardId);
 
-public sealed record SendInvitationRequest(string? ToLogin);
+public sealed record SendInvitationRequest(
+    string? ToLogin,
+    int? MoveTimeLimit = null,
+    int? PointsToWin = null);
