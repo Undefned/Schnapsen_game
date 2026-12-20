@@ -8,6 +8,7 @@
 \ir sql/auth/login_user.sql
 \ir sql/auth/logout_user.sql
 \ir sql/auth/logout_all_devices.sql
+\ir sql/auth/refresh_tokens.sql
 \ir sql/game/create_game.sql
 \ir sql/game/get_available_games.sql
 \ir sql/game/resolve_turn_timeout.sql

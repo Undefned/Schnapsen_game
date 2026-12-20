@@ -92,6 +92,26 @@ public static class AuthEndpoints
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized);
 
+        group.MapPost("/refresh", async (
+                RefreshRequest body,
+                SqlFunctionExecutor db,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await db.CallAsync(
+                    "refresh_tokens",
+                    cancellationToken,
+                    SqlArgument.Text(body.RefreshToken));
+
+                return result.ToHttpResult();
+            })
+            .WithName("RefreshTokens")
+            .WithSummary("Обновление пары токенов по refresh_token")
+            .WithDescription("schnapsen.refresh_tokens(p_refresh_token). Без Bearer-заголовка. "
+                             + "По действующему refresh_token выдаёт новую пару access_token/refresh_token; "
+                             + "старая пара перестаёт работать. Невалидный или истёкший refresh_token — 401.")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized);
+
         return app;
     }
 
