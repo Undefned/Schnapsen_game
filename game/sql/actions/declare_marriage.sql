@@ -18,7 +18,6 @@ DECLARE
     v_bonus_points INT;
     v_card_count INT;
     v_expected_player_id INT;
-    v_deck_empty BOOLEAN;
     v_timeout_result JSONB;
     v_round_result JSONB;
 BEGIN
@@ -101,26 +100,7 @@ BEGIN
         );
     END IF;
 
-    v_deck_empty := NOT EXISTS (
-        SELECT 1
-        FROM Cards card
-        WHERE card.game_id = v_game_id
-          AND NOT EXISTS (
-              SELECT 1 FROM Cards_in_hand hand WHERE hand.card_id = card.id
-          )
-          AND NOT EXISTS (
-              SELECT 1
-              FROM Cards_in_trick trick_card
-              JOIN Tricks trick ON trick.id = trick_card.trick_id
-              WHERE trick_card.card_id = card.id
-                AND trick.round_id = v_round_id
-          )
-    );
-
-    IF v_deck_empty THEN
-        RETURN jsonb_build_object('error', 409, 'message', 'Марьяж нельзя объявить после окончания колоды');
-    END IF;
-
+    -- Марьяж разрешён и после окончания колоды: проверка v_deck_empty убрана.
     IF NOT EXISTS (
         SELECT 1
         FROM Cards king_card

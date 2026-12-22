@@ -412,3 +412,78 @@
 .opponent-mini .opponent-name b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
 @keyframes alert-in{from{opacity:0}to{opacity:1}}
 .game-alert{animation:alert-in .18s ease-out}
+
+/* ==== Third pass: auth cards/logo, profile history, round close, action grid, hand layout ==== */
+.auth-page .brand-mark{display:none}
+.auth-page .brand{gap:0}
+.auth-story{overflow-y:auto;overflow-x:hidden;padding-bottom:28px}
+.playing-cards{position:relative;right:auto;bottom:auto;align-self:flex-end;flex:none;width:280px;height:170px;margin-top:8px;margin-right:clamp(-12px,2vw,18px);z-index:1}
+.story-copy{flex:none}
+@media(max-height:860px) and (min-width:761px){
+  .auth-story{padding-top:30px;padding-bottom:20px}
+  .story-copy h1{font-size:clamp(34px,4.4vw,54px);margin:14px 0}
+  .story-copy p{line-height:1.55}
+  .story-stats{margin-top:22px}
+  .playing-cards{width:230px;height:140px;margin-top:4px}
+  .playing-cards .decor-card{width:84px;height:120px;padding:9px;font-size:20px}
+  .playing-cards .decor-a{left:10px;top:12px}
+  .playing-cards .decor-k{left:68px;top:2px}
+  .playing-cards .decor-66{left:130px;top:16px}
+  .playing-cards .decor-66 b{font-size:30px}
+}
+@media(max-height:680px) and (min-width:761px){
+  .playing-cards{display:none}
+}
+
+.profile-history-card{width:min(100%,560px);max-height:min(82vh,680px);overflow-y:auto;text-align:left;padding:30px 26px}
+.profile-history-card h2{margin:8px 0 16px}
+.profile-history-list{display:grid}
+.profile-history-list .history-row:first-child{border-top:1px solid #2c2c2c}
+.profile-history-card .modal-x{right:14px;top:10px;padding:2px 8px;border-radius:6px;line-height:1}
+.profile-history-card .modal-x:hover{background:#2c2c2c;color:#fff}
+
+.round-modal-card{padding-top:36px}
+.round-modal-close{right:14px;top:10px;padding:2px 8px;border-radius:6px;line-height:1}
+.round-modal-close:hover{background:#2c2c2c;color:#fff}
+
+.game-page .hand-area .game-actions{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:7px!important;width:280px!important;align-items:stretch!important}
+.game-page .hand-area .game-actions .button{min-width:0!important;width:100%!important;height:46px!important;padding:4px 6px!important;font-size:13px!important;line-height:1.15!important;white-space:normal!important;text-align:center;display:flex;align-items:center;justify-content:center}
+.game-page .hand-area .game-actions .button:first-child{grid-column:1/-1!important;height:53px!important;font-size:15px!important}
+.game-page .hand-area .game-actions .game-exit-button{width:100%!important;min-width:0!important;height:46px!important;padding:4px 6px!important;font-size:13px!important;border-radius:8px!important;display:flex!important;place-items:center;background:#241c1a!important;color:#df9690!important;border:1px solid #4d3733!important;grid-column:auto!important;grid-row:auto!important}
+
+.game-page>.hand-area{grid-template-columns:minmax(110px,1fr) auto minmax(280px,1fr)!important;gap:10px!important;padding:8px 12px!important}
+
+@media(min-width:761px) and (max-width:1100px){
+  .game-page>.hand-area{grid-template-columns:minmax(96px,1fr) auto minmax(230px,1fr)!important;gap:8px!important;padding:8px 10px!important}
+  .game-page .hand-area .game-actions{width:230px!important;gap:4px!important}
+  .game-page .hand-area .game-actions .button{height:42px!important;font-size:11px!important}
+  .game-page .hand-area .game-actions .button:first-child{height:46px!important;font-size:12px!important}
+  .game-page .hand-area .game-actions .game-exit-button{height:42px!important;font-size:11px!important}
+}
+
+@media(max-width:760px){
+  .game-page{grid-template-rows:58px minmax(0,1fr) 188px!important}
+  .game-page>.hand-area{height:188px!important;grid-template-columns:minmax(0,1fr) auto!important;grid-template-rows:auto auto!important;gap:6px 4px!important;padding:6px!important;align-items:center}
+  .game-page .hand-area .game-actions{grid-column:1/-1!important;grid-row:2!important;width:100%!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px!important}
+  .game-page .hand-area .game-actions .button{height:36px!important;font-size:11px!important}
+  .game-page .hand-area .game-actions .button:first-child{height:40px!important;font-size:13px!important}
+  .game-page .hand-area .game-actions .game-exit-button{height:36px!important;font-size:11px!important}
+  .game-page .hand-area .hand-card{width:45px;height:67px}
+}
+@media(max-width:420px){
+  .game-page .hand-area .hand-cards{gap:3px}
+  .game-page .hand-area .hand-card{width:38px;height:57px;padding:5px}
+  .game-page .hand-area .hand-card b{font-size:13px}
+  .game-page .hand-area .hand-card>span{font-size:15px}
+  .game-page .current-player .timer-ring{width:30px;height:30px}
+  .game-page .current-player b{max-width:58px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+@media(min-width:761px) and (max-height:650px){
+  .game-page{grid-template-rows:56px minmax(0,1fr) 126px!important}
+  .game-page>.hand-area{height:126px!important}
+  .game-page .hand-area .game-actions .button{height:38px!important}
+  .game-page .hand-area .game-actions .button:first-child{height:42px!important}
+  .game-page .hand-area .game-actions .game-exit-button{height:38px!important}
+}
+.game-page{justify-content:normal!important;grid-template-columns:minmax(0,1fr)!important}
+.game-page .felt-table{height:calc(100% - 20px)}

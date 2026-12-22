@@ -729,7 +729,7 @@ function App() {
   }, [openGame]);
 
   useEffect(() => {
-    if (page !== "lobby") return;
+    if (page !== "lobby" && page !== "profile") return;
     void loadLobby();
     const timer = window.setInterval(() => void loadLobby(), LOBBY_POLL_MS);
     return () => window.clearInterval(timer);
@@ -1319,10 +1319,6 @@ function App() {
       game.gameId !== myOpenGame?.gameId &&
       !game.players.some((player) => player.login === login),
   );
-  const recentGames = lobbyGames.filter(
-    (game) => game.status === "game_finished",
-  );
-
   return (
     <>
       <div className="app-shell">
@@ -1336,6 +1332,9 @@ function App() {
         {page === "profile" && (
           <ProfilePage
             login={login}
+            history={lobbyGames.filter(
+              (game) => game.status === "game_finished",
+            )}
             onBack={() => setPage("lobby")}
             onLogout={() => void logout()}
             onLogoutAll={() => void logoutAll()}
@@ -1486,51 +1485,6 @@ function App() {
                   </p>
                 )}
               </section>
-              {recentGames.length > 0 && (
-                <section className="panel lobby-history">
-                  <h3>История игр</h3>
-                  {recentGames.slice(0, 6).map((game) => {
-                    const opponent = game.players.find(
-                      (player) => player.playerId !== game.myPlayerId,
-                    );
-                    const myWins = game.myRoundsWon;
-                    const oppWins = opponent?.roundsWon ?? 0;
-                    const tied =
-                      myWins === oppWins &&
-                      game.roundWinnerPlayerId !== game.myPlayerId &&
-                      game.roundWinnerPlayerId !== opponent?.playerId;
-                    const won =
-                      !tied &&
-                      (myWins > oppWins ||
-                        (myWins === oppWins &&
-                          game.roundWinnerPlayerId === game.myPlayerId));
-                    return (
-                      <div className="history-row" key={game.gameId}>
-                        <div className="history-main">
-                          <b>
-                            #{game.gameId} · {opponent?.login ?? "Соперник"}
-                          </b>
-                          <small>
-                            до {game.pointsToWin}{" "}
-                            {plural(game.pointsToWin, "победы", "побед", "побед")}{" "}
-                            · {game.moveTimeLimit} сек на ход
-                          </small>
-                        </div>
-                        <span className="history-score">
-                          {myWins} : {oppWins}
-                        </span>
-                        <span
-                          className={`history-result ${
-                            tied ? "tie" : won ? "win" : "loss"
-                          }`}
-                        >
-                          {tied ? "Ничья" : won ? "Победа" : "Поражение"}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </section>
-              )}
             </aside>
           </main>
         )}
@@ -1941,7 +1895,7 @@ function App() {
                   aria-label="Выйти из игры"
                   title="Выйти из игры"
                 >
-                  ↪
+                  Выйти
                 </button>
               </div>
             </section>
@@ -1981,7 +1935,13 @@ function App() {
               className="modal-card round-modal-card"
               key={roundSummary.roundId}
             >
-              <span className="modal-icon gold-icon">66</span>
+              <button
+                className="modal-x round-modal-close"
+                onClick={() => setRoundSummary(null)}
+                aria-label="Закрыть результаты раунда"
+              >
+                ×
+              </button>
               <span className="eyebrow">РАУНД {roundSummary.roundNumber} ЗАВЕРШЁН</span>
               <h2>
                 {roundSummary.status === "round_tied" ||
