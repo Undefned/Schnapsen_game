@@ -34,6 +34,31 @@ BEGIN
         RETURN jsonb_build_object('error', 404, 'message', 'Приглашение не найдено или уже обработано');
     END IF;
 
+    -- Пригласивший уже начал другую игру (новую комнату или другой матч):
+    -- старое приглашение не должно создавать «призрачную» игру, в которую
+    -- он не собирается заходить.
+    IF EXISTS (
+        SELECT 1
+        FROM Players player
+        JOIN Games game ON game.id = player.game_id
+        WHERE player.login = v_invitation.from_login
+          AND game.id IS DISTINCT FROM v_invitation.game_id
+          AND NOT EXISTS (
+              SELECT 1
+              FROM Game_winner winner
+              WHERE winner.game_id = game.id
+          )
+    ) THEN
+        UPDATE Invitations
+        SET status = 'declined'
+        WHERE id = v_invitation.id;
+
+        RETURN jsonb_build_object(
+            'error', 409,
+            'message', 'Игрок уже начал другую игру — приглашение отменено'
+        );
+    END IF;
+
     v_game_id := v_invitation.game_id;
 
     IF v_game_id IS NULL THEN

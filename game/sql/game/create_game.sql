@@ -26,6 +26,15 @@ BEGIN
         RETURN jsonb_build_object('error', 400, 'message', 'Количество очков должно быть от 1 до 7');
     END IF;
 
+    -- Игрок начал создавать новую игру — старые исходящие приглашения
+    -- (например, реванш) больше не актуальны.
+    IF to_regclass('schnapsen.invitations') IS NOT NULL THEN
+        UPDATE Invitations
+        SET status = 'declined'
+        WHERE from_login = v_user_login
+          AND status = 'pending';
+    END IF;
+
     INSERT INTO Games (move_time_limit, points_to_win)
     VALUES (p_move_time_limit, p_points_to_win)
     RETURNING id INTO v_game_id;

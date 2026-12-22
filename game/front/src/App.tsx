@@ -24,6 +24,7 @@ import {
   type Player,
 } from "./api";
 import { clearSession, loadSession, saveSession, type Session } from "./session";
+import exitIcon from "../assets/exit.svg";
 
 type Page = "auth" | "lobby" | "waiting" | "game" | "profile";
 type Modal = "create" | "invite" | "marriage" | "round" | "toast" | null;
@@ -240,6 +241,7 @@ function App() {
   const pollGameRef = useRef<(() => Promise<void>) | null>(null);
   const pageRef = useRef(page);
   const autoOpenRef = useRef(false);
+  const waitingSwitchRef = useRef(false);
   const linkBusyRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
   const deckTrackRef = useRef<{
@@ -734,6 +736,49 @@ function App() {
     const timer = window.setInterval(() => void loadLobby(), LOBBY_POLL_MS);
     return () => window.clearInterval(timer);
   }, [page, loadLobby]);
+
+  // Если игрок ждёт в своей комнате, а соперник принял старое приглашение
+  // (например, реванш) и уже создал новую игру — выходим из ожидания
+  // и автоматически переходим в игру, где мы уже участник.
+  useEffect(() => {
+    if (page !== "waiting" || gameId === null) return;
+    let cancelled = false;
+    const checkAcceptedGame = async () => {
+      if (waitingSwitchRef.current) return;
+      try {
+        const lobby = await api.lobby();
+        const active = lobby.games.find(
+          (game) =>
+            game.gameId !== gameId &&
+            (game.status === "in_progress" || game.status === "round_finished") &&
+            game.playersCount >= 2,
+        );
+        if (!active || cancelled) return;
+        waitingSwitchRef.current = true;
+        const state = await api.gameState(active.gameId);
+        if (cancelled) return;
+        try {
+          await api.cancelGame(gameId);
+        } catch {
+          // комнату уже могли закрыть
+        }
+        openGame(active.gameId, state);
+        notify(`Соперник принял приглашение — переходим в игру #${active.gameId}`);
+      } catch {
+        // сеть/поллинг — попробуем на следующем тике
+      } finally {
+        window.setTimeout(() => {
+          waitingSwitchRef.current = false;
+        }, 1200);
+      }
+    };
+    void checkAcceptedGame();
+    const timer = window.setInterval(() => void checkAcceptedGame(), WAITING_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [page, gameId, openGame, notify]);
 
   /* ------------------------------ ссылка ?game=ID ------------------------------ */
 
@@ -1464,27 +1509,48 @@ function App() {
               </section>
             </section>
             <aside className="lobby-side">
+              <section className="panel online-panel">
+                <span className="online-panel-dot" />
+                <span className="online-panel-text">
+                  <b>Игроков онлайн</b>
+                  <small>сейчас в сети</small>
+                </span>
+                <strong>{onlineCount ?? "…"}</strong>
+              </section>
               <section className="panel lobby-rules">
-                <h3>Правила игры</h3>
-                <p>Цель — первым набрать 66 очков во взятках.</p>
-                <p>
-                  Туз — 11, 10 — 10, король — 4, дама — 3, валет — 2, 9 — 0.
-                </p>
+                <div className="rules-head">
+                  <h3>Правила игры</h3>
+                  <button
+                    type="button"
+                    className="text-action rules-more"
+                    onClick={() => setModal("toast")}
+                  >
+                    Подробнее →
+                  </button>
+                </div>
+                <p>Цель — первым набрать <b>66 очков</b> во взятках.</p>
+                <div className="rules-values" aria-label="Стоимость карт">
+                  <span><b>A</b> 11</span>
+                  <span><b>10</b> 10</span>
+                  <span><b>K</b> 4</span>
+                  <span><b>Q</b> 3</span>
+                  <span><b>J</b> 2</span>
+                  <span><b>9</b> 0</span>
+                </div>
                 <p>Взятку берёт старшая карта ведущей масти или козырь.</p>
                 <p>Марьяж K+Q: 20 очков, козырный — 40 и меняет козырь.</p>
-                <p>Набрал 66 после взятки — объяви «Шнапс!»</p>
-                <p>Игроков онлайн: {onlineCount ?? "…"}</p>
-                {myActiveGame && (
-                  <p>
-                    <button
-                      className="text-action"
-                      onClick={() => void resumeGame(myActiveGame)}
-                    >
-                      Продолжить игру #{myActiveGame.gameId} →
-                    </button>
-                  </p>
-                )}
+                <p>66+ после взятки — объяви «Шнапс!»</p>
               </section>
+              {myActiveGame && (
+                <section className="panel resume-panel">
+                  <button
+                    className="button secondary wide"
+                    onClick={() => void resumeGame(myActiveGame)}
+                  >
+                    Продолжить игру #{myActiveGame.gameId} →
+                  </button>
+                </section>
+              )}
             </aside>
           </main>
         )}
@@ -1698,10 +1764,10 @@ function App() {
                 <div className="table-top">
                   <span className="turn-dot" />
                   {gameState.status === "in_progress"
-                    ? `Взятка #${gameState.currentTrick?.trickId ?? "-"} · ${
-                        gameState.isMyTurn ? "Ваш ход" : "Ход соперника"
-                      }`
-                    : "Взятка завершена"}
+                    ? gameState.isMyTurn
+                      ? "Ваш ход"
+                      : "Ход соперника"
+                    : "Раунд завершён"}
                 </div>
                 <div className="opponent-hand" />
                 {completedTrickView ? (
@@ -1800,10 +1866,66 @@ function App() {
                   </span>
                 </div>
               </section>
+              <aside className="game-side game-side-right">
+                <section className="panel game-hints">
+                  <span className="eyebrow">ПОДСКАЗКИ</span>
+                  <div
+                    className={`hint-turn ${
+                      gameState.isMyTurn && gameState.status === "in_progress"
+                        ? "mine"
+                        : ""
+                    }`}
+                  >
+                    <b>
+                      {gameState.status === "in_progress"
+                        ? gameState.isMyTurn
+                          ? "Ваш ход"
+                          : "Ход соперника"
+                        : "Раунд завершён"}
+                    </b>
+                    <small>
+                      {gameState.status !== "in_progress"
+                        ? "Дождитесь следующего раунда"
+                        : gameState.isMyTurn
+                          ? "Выберите карту или перетащите её на стол"
+                          : "Соперник выбирает карту"}
+                    </small>
+                  </div>
+                  <h4>Цель</h4>
+                  <p>
+                    Первым набрать <b>66</b> очков во взятках.
+                  </p>
+                  <h4>Стоимость карт</h4>
+                  <div className="rules-values hint-values" aria-label="Стоимость карт">
+                    <span><b>A</b> 11</span>
+                    <span><b>10</b> 10</span>
+                    <span><b>K</b> 4</span>
+                    <span><b>Q</b> 3</span>
+                    <span><b>J</b> 2</span>
+                    <span><b>9</b> 0</span>
+                  </div>
+                  <h4>Взятка</h4>
+                  <p>
+                    Берёт старшая карта ведущей масти или козырь.
+                  </p>
+                  <h4>Марьяж</h4>
+                  <p>
+                    Король + дама одной масти: <b>20</b> очков, козырный —{" "}
+                    <b>40</b>. Можно объявить и при пустой колоде; козырь
+                    меняется со следующей взятки.
+                  </p>
+                  <h4>Шнапс</h4>
+                  <p>
+                    После взятки с <b>66+</b> очками объявите «Шнапс» — раунд
+                    сразу за вами.
+                  </p>
+                </section>
+              </aside>
             </div>
             <section className="hand-area">
               <div className="hand-head">
                 <div className="current-player">
+                  <span className="player-avatar">{initials(login)}</span>
                   {gameState.isMyTurn && gameState.status === "in_progress" && (
                     <TimerRing
                       seconds={secondsExact}
@@ -1816,6 +1938,7 @@ function App() {
                   </span>
                 </div>
               </div>
+              <div className="hand-center">
               <div className="hand-cards">
                 {gameState.myCards.map((card: Card, index: number) => (
                   <button
@@ -1895,8 +2018,9 @@ function App() {
                   aria-label="Выйти из игры"
                   title="Выйти из игры"
                 >
-                  Выйти
+                  <img className="exit-icon" src={exitIcon} alt="" />
                 </button>
+              </div>
               </div>
             </section>
             {gameError && (
@@ -1993,7 +2117,9 @@ function App() {
               if (e.target === e.currentTarget) setModal(null);
             }}
           >
-            <section className="modal-card">
+            <section
+              className={`modal-card ${modal === "toast" ? "rules-modal-card" : ""}`}
+            >
               <button className="modal-x" onClick={() => setModal(null)}>
                 ×
               </button>
@@ -2247,31 +2373,72 @@ function App() {
               )}
               {modal === "toast" && (
                 <>
-                  <span className="modal-icon">♧</span>
-                  <span className="eyebrow">ПРАВИЛА ЗА МИНУТУ</span>
-                  <h2>Как играть в Шнапс</h2>
-                  <div className="rules-list">
-                    <p>
-                      <b>01</b>
-                      <span>
-                        Собирай взятки: туз — 11, десятка — 10, король — 4, дама
-                        — 3, валет — 2.
-                      </span>
-                    </p>
-                    <p>
-                      <b>02</b>
-                      <span>
-                        Король + дама одной масти дают 20 очков, а в козыре —
-                        40.
-                      </span>
-                    </p>
-                    <p>
-                      <b>03</b>
-                      <span>
-                        После взятки с 66+ очками объяви «Шнапс», чтобы
-                        закончить раунд.
-                      </span>
-                    </p>
+                  <span className="eyebrow">ПРАВИЛА ИГРЫ</span>
+                  <h2>Шнапс 66: ключевое</h2>
+                  <div className="rules-sections">
+                    <section>
+                      <h4>Цель</h4>
+                      <p>
+                        Первым набрать <b>66 очков</b> во взятках. Матч идёт до
+                        заданного в лобби числа побед в раундах.
+                      </p>
+                    </section>
+                    <section>
+                      <h4>Стоимость карт</h4>
+                      <div className="rules-values" aria-label="Стоимость карт">
+                        <span><b>A</b> 11</span>
+                        <span><b>10</b> 10</span>
+                        <span><b>K</b> 4</span>
+                        <span><b>Q</b> 3</span>
+                        <span><b>J</b> 2</span>
+                        <span><b>9</b> 0</span>
+                      </div>
+                    </section>
+                    <section>
+                      <h4>Ход и взятка</h4>
+                      <p>
+                        Игроки по очереди кладут по одной карте. Отвечать можно
+                        любой картой. Взятку берёт старшая карта ведущей масти
+                        или козырь; если оба сыграли козырь — старший козырь.
+                      </p>
+                    </section>
+                    <section>
+                      <h4>Добор из колоды</h4>
+                      <p>
+                        После взятки победитель берёт карту первым, затем
+                        проигравший. Когда колода пуста, карты не добираются —
+                        играете тем, что осталось на руках.
+                      </p>
+                    </section>
+                    <section>
+                      <h4>Козырь и марьяж</h4>
+                      <p>
+                        Марьяж — король и дама одной масти на руках. Объявляется
+                        в свой ход: обе карты кладутся на стол, соперник
+                        отвечает. Бонус всегда получает объявивший: <b>20</b>{" "}
+                        очков, за козырный марьяж — <b>40</b>. Масть марьяжа
+                        становится новым козырем со следующей взятки. Марьяж
+                        можно объявить и когда колода уже пуста; за один ход —
+                        только один марьяж.
+                      </p>
+                    </section>
+                    <section>
+                      <h4>Шнапс</h4>
+                      <p>
+                        Объявляется после взятия взятки, если у вас уже{" "}
+                        <b>66+</b> очков. Честный Шнапс приносит победу в раунде,
+                        ложный — победу сопернику. Если соперник уже успел
+                        сделать ход, опоздавший Шнапс не засчитывается.
+                      </p>
+                    </section>
+                    <section>
+                      <h4>Конец раунда</h4>
+                      <p>
+                        Раунд заканчивается после Шнапса или когда колода пуста
+                        и карты разыграны — тогда побеждает игрок с большим
+                        числом очков.
+                      </p>
+                    </section>
                   </div>
                   <button
                     className="button primary wide"

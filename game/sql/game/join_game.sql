@@ -43,6 +43,15 @@ BEGIN
         RETURN jsonb_build_object('error', 409, 'message', 'В игре уже достаточно игроков');
     END IF;
 
+    -- Игрок присоединился к другой игре — его старые исходящие
+    -- приглашения (например, реванш) больше не актуальны.
+    IF to_regclass('schnapsen.invitations') IS NOT NULL THEN
+        UPDATE Invitations
+        SET status = 'declined'
+        WHERE from_login = user_login
+          AND status = 'pending';
+    END IF;
+
     INSERT INTO Players (seat_number, game_id, login)
     VALUES (next_seat_number, p_game_id, user_login);
 

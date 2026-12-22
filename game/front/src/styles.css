@@ -487,3 +487,109 @@
 }
 .game-page{justify-content:normal!important;grid-template-columns:minmax(0,1fr)!important}
 .game-page .felt-table{height:calc(100% - 20px)}
+
+/* ==== Fourth pass: right hints panel, aligned hand, avatar, exit svg, rules, online, rematch waiting switch ==== */
+.game-page{--left-col:clamp(210px,16vw,330px);--right-col:clamp(165px,14vw,290px)}
+.game-page .table-layout{grid-template-columns:var(--left-col) minmax(0,1fr) var(--right-col)!important}
+.game-page>.hand-area{grid-template-columns:var(--left-col) minmax(0,1fr) var(--right-col)!important;gap:0!important;padding:8px 0!important}
+.game-page .hand-center{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;width:100%;min-width:0;padding:0 16px}
+.game-page .hand-center .hand-cards{grid-column:2;justify-self:center}
+.game-page .hand-center .game-actions{grid-column:3;justify-self:end}
+
+.game-page .hand-area .game-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 46px!important;width:280px!important;gap:7px!important}
+.game-page .hand-area .game-actions .button:first-child{grid-column:1/-1!important;width:100%!important}
+.game-page .hand-area .game-actions .schnaps-button{grid-column:1!important;grid-row:2!important}
+.game-page .hand-area .game-actions .marriage-action{grid-column:2!important;grid-row:2!important}
+.game-page .hand-area .game-actions .game-exit-button{grid-column:3!important;grid-row:2!important;width:46px!important;min-width:46px!important;height:46px!important;padding:0!important;display:grid!important;place-items:center}
+.game-exit-button .exit-icon{width:21px;height:23px;display:block;pointer-events:none}
+
+.current-player .player-avatar{width:40px;height:40px;border-radius:12px;background:linear-gradient(145deg,#946d9f,#584467);display:grid;place-items:center;font-size:12px;font-weight:800;color:#f5efd9;flex:none}
+
+.game-page .game-side-right{display:flex!important;flex-direction:column;gap:0;padding:14px 12px;background:#142019;border-left:1px solid #1e2c22;min-width:0;overflow:hidden}
+.game-page .game-hints{background:transparent!important;border:0!important;border-radius:0!important;padding:6px 0!important;display:flex;flex-direction:column;gap:7px;min-width:0;text-align:left}
+.game-hints .eyebrow{font-size:10px!important;letter-spacing:1.4px;color:#8c938b}
+.game-hints h4{margin:8px 0 0;font-size:12px;color:#e8b35a;font-weight:800;letter-spacing:.2px}
+.game-hints p{margin:0;font-size:11px!important;line-height:1.45;color:#b9c2b8}
+.game-hints p b{color:#f1f1e8}
+.hint-turn{display:grid;gap:3px;padding:10px 11px;border-radius:9px;background:#1a2a20;border:1px solid #2b4434}
+.hint-turn.mine{background:#26301b;border-color:#5a4a22}
+.hint-turn b{font-size:13px;color:#f1f1e8}
+.hint-turn.mine b{color:#f0b34a}
+.hint-turn small{font-size:10px!important;line-height:1.35;color:#98a398}
+
+.rules-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.rules-values span{display:flex;align-items:center;justify-content:center;gap:5px;padding:6px 4px;border-radius:7px;background:#242424;border:1px solid #333;color:#d8d8d0;font-size:12px;font-weight:700;white-space:nowrap}
+.rules-values b{color:#f0a51b;font-weight:800}
+.hint-values{gap:4px}
+.hint-values span{padding:5px 2px;font-size:11px;background:#101c14;border-color:#2b3d2f}
+
+.online-panel{display:flex;align-items:center;gap:11px;padding:15px 17px;background:#16271b;border-color:#2a4a32}
+.online-panel-dot{width:10px;height:10px;border-radius:50%;background:#4fc46a;box-shadow:0 0 10px #4fc46a99;flex:none}
+.online-panel-text{display:grid;gap:2px;flex:1;min-width:0}
+.online-panel-text b{font-size:13px;color:#f1f1e8}
+.online-panel-text small{font-size:10px;color:#8fa594}
+.online-panel strong{font-size:22px;font-weight:800;color:#5fd27a;line-height:1}
+.rules-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.rules-head h3{margin:0!important}
+.rules-more{font-size:11px;white-space:nowrap}
+.lobby-rules .rules-values{margin:10px 0}
+.lobby-rules p{padding:8px 0!important;border-top:1px solid #303830!important;font-size:13px!important;line-height:1.5!important;color:#b7bdb4!important}
+.lobby-rules .rules-values+p{border-top:0!important}
+.lobby-rules p b{color:#f1f1e8}
+.resume-panel{padding:14px}
+.resume-panel .button.wide{margin-top:0!important;height:44px!important}
+
+.rules-modal-card{width:min(100%,520px)!important;max-height:90vh;overflow-y:auto}
+.modal-card .rules-sections{display:grid;gap:12px;margin:14px 0 18px;max-height:min(58vh,560px);overflow-y:auto;padding-right:4px;text-align:left}
+.rules-sections section{display:grid;gap:5px}
+.rules-sections h4{margin:0;font-size:14px;color:#e8b35a;font-weight:800}
+.rules-sections p{margin:0;font-size:13px!important;line-height:1.5;color:#b9c2b8}
+.rules-sections p b{color:#f1f1e8}
+.rules-sections .rules-values{margin:2px 0}
+
+@media(min-width:761px) and (max-width:1100px){
+  .game-page{grid-template-rows:68px minmax(0,1fr) 202px!important}
+  .game-page>.hand-area{height:202px!important;grid-template-columns:var(--left-col) minmax(0,1fr) var(--right-col)!important;padding:8px 0!important;align-items:center}
+  .game-page .hand-center{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto auto;justify-items:center;gap:6px;padding:0 10px}
+  .game-page .hand-center .hand-cards{grid-column:1;grid-row:1}
+  .game-page .hand-center .game-actions{grid-column:1;grid-row:2;justify-self:center;width:280px!important;gap:4px!important}
+  .game-page .hand-area .game-actions .button{height:42px!important;font-size:11px!important}
+  .game-page .hand-area .game-actions .button:first-child{height:46px!important;font-size:12px!important}
+  .game-page .hand-area .game-actions .game-exit-button{height:42px!important;width:42px!important;min-width:42px!important}
+  .game-page .hand-area .game-actions .schnaps-button,.game-page .hand-area .game-actions .marriage-action{height:42px!important}
+  .game-page .hand-area .game-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 42px!important}
+}
+
+@media(max-width:760px){
+  .game-page{grid-template-rows:58px minmax(0,1fr) 198px!important;--left-col:88px;--right-col:90px}
+  .game-page .table-layout{grid-template-columns:var(--left-col) minmax(0,1fr)!important}
+  .game-page .game-side-right{display:none!important}
+  .game-page>.hand-area{height:198px!important;grid-template-columns:minmax(0,1fr) auto!important;grid-template-rows:auto auto!important;gap:6px 4px!important;padding:6px!important;align-items:center}
+  .game-page .hand-center{display:contents}
+  .game-page .hand-head{grid-column:1;grid-row:1;justify-self:start}
+  .game-page .hand-cards{grid-column:2;grid-row:1;justify-self:end}
+  .game-page .game-actions{grid-column:1/-1!important;grid-row:2!important;width:100%!important;justify-self:stretch!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 42px!important;gap:4px!important}
+  .game-page .hand-area .game-actions .button{height:36px!important;font-size:11px!important}
+  .game-page .hand-area .game-actions .button:first-child{height:40px!important;font-size:13px!important}
+  .game-page .hand-area .game-actions .schnaps-button,.game-page .hand-area .game-actions .marriage-action{height:36px!important}
+  .game-page .hand-area .game-actions .game-exit-button{height:36px!important;width:42px!important;min-width:42px!important}
+  .game-exit-button .exit-icon{width:18px;height:20px}
+  .current-player .player-avatar{width:34px;height:34px;border-radius:10px;font-size:11px}
+}
+@media(max-width:420px){
+  .game-page .hand-area .hand-card{width:38px;height:57px;padding:5px}
+  .game-page .hand-area .hand-cards{gap:3px}
+  .game-page .current-player .timer-ring{width:30px;height:30px}
+  .game-page .current-player b{max-width:54px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .current-player .player-avatar{width:30px;height:30px;font-size:10px}
+}
+.game-page .felt-table{width:calc(100% - 32px)!important;margin:10px 16px!important;height:calc(100% - 20px)!important}
+@media(max-width:760px){.game-page .felt-table{width:calc(100% - 10px)!important;margin:5px!important;height:calc(100% - 10px)!important}}
+.rules-modal-card{width:min(100%,520px)!important;max-height:88vh;overflow:hidden!important;display:flex;flex-direction:column}
+.rules-modal-card .rules-sections{max-height:none;overflow-y:auto;flex:1;min-height:0;margin:14px 0 18px;padding-right:6px;scrollbar-width:thin;scrollbar-color:#4a4a4a #1a1a1a}
+.rules-modal-card .rules-sections::-webkit-scrollbar{width:8px}
+.rules-modal-card .rules-sections::-webkit-scrollbar-track{background:#1a1a1a;border-radius:8px}
+.rules-modal-card .rules-sections::-webkit-scrollbar-thumb{background:#4a4a4a;border-radius:8px}
+.rules-modal-card .button.wide{flex:none;margin-top:0}
+.rules-head{flex-wrap:nowrap}
+.rules-head h3{font-size:15px!important;white-space:nowrap}
