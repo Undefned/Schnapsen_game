@@ -593,3 +593,23 @@
 .rules-modal-card .button.wide{flex:none;margin-top:0}
 .rules-head{flex-wrap:nowrap}
 .rules-head h3{font-size:15px!important;white-space:nowrap}
+
+/* ==== Fifth pass: actions under right panel, avatar offset ==== */
+.game-page .hand-center{display:contents!important}
+.game-page>.hand-area{position:relative!important;align-items:center!important}
+.game-page .hand-area .game-actions{position:absolute!important;right:14px!important;top:50%!important;transform:translateY(-50%)!important;grid-column:auto!important;grid-row:auto!important;justify-self:auto!important;margin:0!important}
+.game-page .hand-head{padding-left:14px!important}
+@media(min-width:761px) and (max-width:1100px){
+  .game-page>.hand-area{align-items:start!important;padding-top:10px!important}
+  .game-page .hand-area .game-actions{top:auto!important;bottom:8px!important;transform:none!important;right:14px!important}
+}
+@media(max-width:760px){
+  .game-page>.hand-area{align-items:center!important;padding-top:6px!important}
+  .game-page .hand-area .game-actions{position:static!important;transform:none!important;top:auto!important;bottom:auto!important;right:auto!important;grid-column:1/-1!important;grid-row:2!important;width:100%!important;justify-self:stretch!important;margin:0!important}
+  .game-page .hand-head{padding-left:6px!important}
+}
+.game-page .hand-center .hand-cards{grid-column:2!important;grid-row:1!important}
+.game-page .game-side-right{overflow-x:hidden!important;overflow-y:auto!important;scrollbar-width:thin;scrollbar-color:#3a4a3d transparent}
+.game-page .game-side-right::-webkit-scrollbar{width:6px}
+.game-page .game-side-right::-webkit-scrollbar-track{background:transparent}
+.game-page .game-side-right::-webkit-scrollbar-thumb{background:#3a4a3d;border-radius:8px}

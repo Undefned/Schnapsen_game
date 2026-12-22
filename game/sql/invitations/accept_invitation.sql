@@ -48,6 +48,19 @@ BEGIN
               FROM Game_winner winner
               WHERE winner.game_id = game.id
           )
+          AND NOT (
+              EXISTS (
+                  SELECT 1 FROM Rounds r WHERE r.game_id = game.id
+              )
+              AND get_round_result(
+                  game.id,
+                  (SELECT r.id
+                   FROM Rounds r
+                   WHERE r.game_id = game.id
+                   ORDER BY r.round_number DESC
+                   LIMIT 1)
+              ) ->> 'status' = 'game_finished'
+          )
     ) THEN
         UPDATE Invitations
         SET status = 'declined'
