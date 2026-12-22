@@ -41,6 +41,34 @@ export type GameStatus =
   | "round_finished"
   | "game_finished";
 
+export type LastRoundScore = {
+  playerId: number;
+  login: string;
+  seatNumber: number;
+  roundScore: number;
+};
+
+export type LastRound = {
+  roundId: number;
+  roundNumber: number;
+  status: string;
+  winnerPlayerId: number | null;
+  gamePoints: number | null;
+  endReason: string | null;
+  scores: LastRoundScore[];
+};
+
+export type ActionResponse = {
+  status?: string;
+  winner_player_id?: number | null;
+  game_points?: number | null;
+  reason?: string | null;
+  round_score_1?: number | null;
+  round_score_2?: number | null;
+  timed_out_player_id?: number | null;
+  [key: string]: unknown;
+};
+
 export type GameState = {
   gameId: number;
   status: GameStatus;
@@ -61,6 +89,7 @@ export type GameState = {
   roundWinnerPlayerId: number | null;
   gamePoints: number | null;
   nextRound: string | null;
+  lastRound: LastRound | null;
   endReason: string | null;
   timedOutPlayerId: number | null;
   winnerPlayerId: number | null;
@@ -213,23 +242,20 @@ export const api = {
   cancelGame: (gameId: number) =>
     request<unknown>(`/api/games/${gameId}`, { method: "DELETE" }),
 
-  nextRound: (gameId: number) =>
-    request<unknown>(`/api/games/${gameId}/next-round`, { method: "POST" }),
-
   playCard: (cardId: number) =>
-    request<unknown>("/api/games/play-card", {
+    request<ActionResponse>("/api/games/play-card", {
       method: "POST",
       body: { cardId },
     }),
 
   declareMarriage: (kingCardId: number, queenCardId: number) =>
-    request<unknown>("/api/games/declare-marriage", {
+    request<ActionResponse>("/api/games/declare-marriage", {
       method: "POST",
       body: { kingCardId, queenCardId },
     }),
 
   declareSchnapsen: (gameId: number) =>
-    request<unknown>(`/api/games/${gameId}/declare-schnapsen`, {
+    request<ActionResponse>(`/api/games/${gameId}/declare-schnapsen`, {
       method: "POST",
     }),
 
@@ -239,10 +265,17 @@ export const api = {
   onlinePlayers: () =>
     request<{ players: OnlinePlayer[] }>("/api/invitations/online"),
 
-  sendInvitation: (toLogin: string) =>
+  sendInvitation: (
+    toLogin: string,
+    params?: { moveTimeLimit?: number; pointsToWin?: number },
+  ) =>
     request<SendInvitationResult>("/api/invitations", {
       method: "POST",
-      body: { toLogin },
+      body: {
+        toLogin,
+        moveTimeLimit: params?.moveTimeLimit,
+        pointsToWin: params?.pointsToWin,
+      },
     }),
 
   acceptInvitation: (invitationId: number) =>

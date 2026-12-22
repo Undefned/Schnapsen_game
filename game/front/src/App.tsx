@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import { Brand } from "./components/Brand";
 import { Header } from "./components/Header";
 import { MatchEndScreen } from "./components/MatchEndScreen";
@@ -8,6 +15,7 @@ import {
   ApiError,
   setAccessToken,
   setUnauthorizedHandler,
+  type ActionResponse,
   type AvailableGame,
   type Card,
   type GameState,
@@ -21,6 +29,105 @@ type Page = "auth" | "lobby" | "waiting" | "game" | "profile";
 type Modal = "create" | "invite" | "marriage" | "round" | "toast" | null;
 type Suit = "♠" | "♥" | "♦" | "♣";
 type GameMode = "waiting" | "game";
+
+type MarriagePair = { king: Card; queen: Card };
+
+type RoundSummary = {
+  roundId: number;
+  roundNumber: number;
+  status: string;
+  winnerPlayerId: number | null;
+  myPlayerId: number;
+  myScore: number;
+  opponentScore: number;
+  opponentLogin: string;
+  myRoundsWon: number;
+  opponentRoundsWon: number;
+  pointsToWin: number;
+  endReason: string | null;
+  shownAt: number;
+};
+
+const readGameParam = (): number | null => {
+  try {
+    const raw = new URLSearchParams(window.location.search).get("game");
+    if (!raw) return null;
+    const id = Number(raw);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+};
+
+const findMarriagePairs = (cards: Card[]): MarriagePair[] => {
+  const pairs: MarriagePair[] = [];
+  for (const king of cards.filter((card) => card.rank === "K")) {
+    const queen = cards.find(
+      (card) => card.rank === "Q" && card.suit === king.suit,
+    );
+    if (queen) pairs.push({ king, queen });
+  }
+  return pairs;
+};
+
+function PlayedCard({
+  card,
+  animationDelay,
+}: {
+  card: Card;
+  animationDelay?: number;
+}) {
+  return (
+    <div
+      className={`playing-card played-card ${suitClass(card.suit)}`}
+      style={
+        animationDelay ? { animationDelay: `${animationDelay}ms` } : undefined
+      }
+    >
+      <b>{card.rank}</b>
+      <span>{suitSymbol(card.suit)}</span>
+      <small>
+        {card.rank}
+        {suitSymbol(card.suit)}
+      </small>
+    </div>
+  );
+}
+
+function TimerRing({
+  seconds,
+  total,
+  className,
+}: {
+  seconds: number;
+  total: number;
+  className?: string;
+}) {
+  const safeTotal = Math.max(1, total);
+  const clamped = Math.max(0, Math.min(safeTotal, seconds));
+  const radius = 18;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - clamped / safeTotal);
+  const display = Math.max(0, Math.ceil(seconds));
+  return (
+    <span className={`timer-ring ${className ?? ""}`} title={`${display} сек`}>
+      <svg viewBox="0 0 44 44" aria-hidden="true">
+        <circle className="timer-ring-bg" cx="22" cy="22" r={radius} />
+        <circle
+          className="timer-ring-fg"
+          cx="22"
+          cy="22"
+          r={radius}
+          style={{
+            strokeDasharray: circumference,
+            strokeDashoffset: offset,
+          }}
+        />
+      </svg>
+      <b>{display}</b>
+    </span>
+  );
+}
 
 const SUIT_SYMBOL: Record<string, Suit> = {
   spades: "♠",
@@ -62,9 +169,11 @@ const errorText = (error: unknown) =>
     ? error.message
     : "Не удалось связаться с сервером. Проверьте, что бекенд запущен.";
 
-const LOBBY_POLL_MS = 2500;
+const LOBBY_POLL_MS = 2000;
 const WAITING_POLL_MS = 1500;
-const GAME_POLL_MS = 1200;
+const GAME_POLL_MS = 1000;
+const ROUND_MODAL_MS = 3000;
+const ROUND_POLL_DELAY_MS = 1600;
 
 function App() {
   const [session, setSession] = useState<Session | null>(() => loadSession());
@@ -90,10 +199,27 @@ function App() {
   const [gameId, setGameId] = useState<number | null>(null);
   const [gameMode, setGameMode] = useState<GameMode>("waiting");
   const [gameState, setGameState] = useState<GameState | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number[]>([]);
   const [actionBusy, setActionBusy] = useState(false);
   const [gameError, setGameError] = useState("");
-  const [roundResult, setRoundResult] = useState<GameState | null>(null);
+  const [roundSummary, setRoundSummary] = useState<RoundSummary | null>(null);
+  const [marriageChoice, setMarriageChoice] = useState<{
+    kingCardId: number;
+    queenCardId: number;
+  } | null>(null);
+  const [dragOverTable, setDragOverTable] = useState(false);
+  const [draggingCardId, setDraggingCardId] = useState<number | null>(null);
+  const [deckCount, setDeckCount] = useState<number | null>(null);
+  const [completedTrickView, setCompletedTrickView] = useState<{
+    trickId: number;
+    cards: Card[];
+    winnerPlayerId: number | null;
+    winnerLogin: string;
+  } | null>(null);
+  const [pendingGameId, setPendingGameId] = useState<number | null>(() =>
+    readGameParam(),
+  );
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const [invite, setInvite] = useState("");
   const [inviteFeedback, setInviteFeedback] = useState("");
@@ -102,12 +228,84 @@ function App() {
 
   const login = session?.login ?? "";
 
+  const gameStateRef = useRef<GameState | null>(null);
+  const prevStateRef = useRef<GameState | null>(null);
+  const timerSyncRef = useRef<{
+    remaining: number;
+    syncedAt: number;
+    roundId: number | null;
+  } | null>(null);
+  const shownRoundsRef = useRef<Set<number>>(new Set());
+  const pollPausedUntilRef = useRef(0);
+  const pollGameRef = useRef<(() => Promise<void>) | null>(null);
+  const pageRef = useRef(page);
+  const autoOpenRef = useRef(false);
+  const linkBusyRef = useRef(false);
+  const noticeTimerRef = useRef<number | null>(null);
+  const deckTrackRef = useRef<{
+    gameId: number;
+    roundId: number;
+    completedPlayed: number;
+    seenTrickId: number | null;
+    known: boolean;
+  } | null>(null);
+  const seenCompletedTrickRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
+
+  useEffect(() => {
+    gameStateRef.current = gameState;
+  }, [gameState]);
+
   /* ------------------------------ утилиты ------------------------------ */
 
   const notify = useCallback((text: string) => {
     setNotice(text);
-    window.setTimeout(() => setNotice(""), 2800);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setNotice("");
+    }, 2800);
   }, []);
+
+  const showRoundSummary = useCallback((summary: RoundSummary) => {
+    if (shownRoundsRef.current.has(summary.roundId)) return;
+    shownRoundsRef.current.add(summary.roundId);
+    setRoundSummary({ ...summary, shownAt: Date.now() });
+  }, []);
+
+  useEffect(() => {
+    if (!roundSummary) return;
+    const remaining = Math.max(
+      0,
+      ROUND_MODAL_MS - (Date.now() - roundSummary.shownAt),
+    );
+    const timer = window.setTimeout(() => setRoundSummary(null), remaining);
+    return () => window.clearTimeout(timer);
+  }, [roundSummary]);
+
+  useEffect(() => {
+    if (!completedTrickView) return;
+    const timer = window.setTimeout(() => setCompletedTrickView(null), 900);
+    return () => window.clearTimeout(timer);
+  }, [completedTrickView]);
+
+  useEffect(() => {
+    if (!gameError) return;
+    const timer = window.setTimeout(() => setGameError(""), 8000);
+    return () => window.clearTimeout(timer);
+  }, [gameError]);
+
+  useEffect(() => {
+    if (page !== "game" || gameState?.status !== "in_progress") return;
+    setNowTick(Date.now());
+    const timer = window.setInterval(() => setNowTick(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [page, gameState?.status, gameState?.roundId]);
 
   const endSession = useCallback(() => {
     clearSession();
@@ -117,7 +315,11 @@ function App() {
     setModal(null);
     setGameId(null);
     setGameState(null);
-    setRoundResult(null);
+    setRoundSummary(null);
+    setSelected([]);
+    setPendingGameId(null);
+    prevStateRef.current = null;
+    timerSyncRef.current = null;
     setPassword("");
   }, []);
 
@@ -193,6 +395,295 @@ function App() {
     endSession();
   };
 
+  /* ------------------------------ игра: состояние и поллинг ------------------------------ */
+
+  const applyGameState = useCallback(
+    (state: GameState) => {
+      const prev = prevStateRef.current;
+      const opponentPlayer =
+        state.players.find((player) => player.playerId !== state.myPlayerId) ??
+        null;
+      const mePlayer =
+        state.players.find((player) => player.playerId === state.myPlayerId) ??
+        null;
+
+      // Итог раунда, который бекенд отдал вместе с авто-стартом нового раунда.
+      if (state.lastRound) {
+        const lastRound = state.lastRound;
+        const myEntry = lastRound.scores.find(
+          (score) => score.playerId === state.myPlayerId,
+        );
+        const opponentEntry = lastRound.scores.find(
+          (score) => score.playerId !== state.myPlayerId,
+        );
+        showRoundSummary({
+          roundId: lastRound.roundId,
+          roundNumber: lastRound.roundNumber,
+          status: lastRound.status,
+          winnerPlayerId: lastRound.winnerPlayerId,
+          myPlayerId: state.myPlayerId,
+          myScore: myEntry?.roundScore ?? 0,
+          opponentScore: opponentEntry?.roundScore ?? 0,
+          opponentLogin:
+            opponentPlayer?.login ?? opponentEntry?.login ?? "Соперник",
+          myRoundsWon: mePlayer?.roundsWon ?? 0,
+          opponentRoundsWon: opponentPlayer?.roundsWon ?? 0,
+          pointsToWin: state.pointsToWin,
+          endReason: lastRound.endReason,
+          shownAt: Date.now(),
+        });
+      } else if (
+        prev &&
+        prev.gameId === state.gameId &&
+        prev.myPlayerId === state.myPlayerId &&
+        prev.roundId !== null &&
+        state.roundId !== null &&
+        prev.roundId !== state.roundId &&
+        prev.status === "in_progress"
+      ) {
+        // Новый раунд уже стартовал (его запустил другой клиент), поэтому
+        // last_round не пришёл — собираем итог из предыдущего снимка.
+        const prevOpponent =
+          prev.players.find(
+            (player) => player.playerId !== prev.myPlayerId,
+          ) ?? null;
+        const prevMe =
+          prev.players.find(
+            (player) => player.playerId === prev.myPlayerId,
+          ) ?? null;
+        const myDelta =
+          (mePlayer?.roundsWon ?? 0) - (prevMe?.roundsWon ?? 0);
+        const opponentDelta =
+          (opponentPlayer?.roundsWon ?? 0) - (prevOpponent?.roundsWon ?? 0);
+        let winnerPlayerId: number | null = null;
+        if (myDelta > 0) winnerPlayerId = state.myPlayerId;
+        else if (opponentDelta > 0)
+          winnerPlayerId = opponentPlayer?.playerId ?? null;
+        const tied = winnerPlayerId === null;
+        showRoundSummary({
+          roundId: prev.roundId,
+          roundNumber: prev.roundNumber ?? 1,
+          status: tied ? "round_tied" : "round_finished",
+          winnerPlayerId,
+          myPlayerId: state.myPlayerId,
+          myScore: prev.myScore,
+          opponentScore: prevOpponent?.roundScore ?? 0,
+          opponentLogin: opponentPlayer?.login ?? "Соперник",
+          myRoundsWon: mePlayer?.roundsWon ?? 0,
+          opponentRoundsWon: opponentPlayer?.roundsWon ?? 0,
+          pointsToWin: state.pointsToWin,
+          endReason: tied ? "tie" : null,
+          shownAt: Date.now(),
+        });
+      }
+
+      const sameRoundTransition = Boolean(
+        prev &&
+          prev.gameId === state.gameId &&
+          prev.roundId === state.roundId,
+      );
+
+      // Анимация завершённой взятки: карта соперника успевает «лечь» на стол,
+      // прежде чем стол очистится под новую взятку.
+      if (state.lastCompletedTrick) {
+        const lastTrick = state.lastCompletedTrick;
+        if (seenCompletedTrickRef.current === null && !sameRoundTransition) {
+          seenCompletedTrickRef.current = lastTrick.trickId;
+        } else if (lastTrick.trickId !== seenCompletedTrickRef.current) {
+          seenCompletedTrickRef.current = lastTrick.trickId;
+          if (sameRoundTransition) {
+            const winner = state.players.find(
+              (player) => player.playerId === lastTrick.winnerPlayerId,
+            );
+            setCompletedTrickView({
+              trickId: lastTrick.trickId,
+              cards: lastTrick.cards,
+              winnerPlayerId: lastTrick.winnerPlayerId,
+              winnerLogin:
+                winner?.login ??
+                (lastTrick.winnerPlayerId === state.myPlayerId
+                  ? "Вы"
+                  : "Соперник"),
+            });
+          }
+        }
+      } else if (!sameRoundTransition) {
+        seenCompletedTrickRef.current = null;
+        setCompletedTrickView(null);
+      }
+
+      // Подсчёт оставшихся в колоде карт (24 всего; 12 на руках в начале раунда).
+      // Бекенд не отдаёт число карт в колоде, поэтому считаем по сыгранным взяткам
+      // и сохраняем прогресс в localStorage, чтобы пережить перезагрузку страницы.
+      if (
+        state.roundId !== null &&
+        state.status !== "waiting_for_opponent" &&
+        state.status !== "game_finished"
+      ) {
+        const handTotal =
+          state.myCards.length + (opponentPlayer?.cardsCount ?? 0);
+        const trickCards = state.currentTrick?.cards.length ?? 0;
+        const storageKey = `schnapsen.deck.${state.gameId}`;
+        let track = deckTrackRef.current;
+        if (
+          !track ||
+          track.gameId !== state.gameId ||
+          track.roundId !== state.roundId
+        ) {
+          let restored: {
+            roundId?: number;
+            completedPlayed?: number;
+            seenTrickId?: number | null;
+          } | null = null;
+          try {
+            const raw = localStorage.getItem(storageKey);
+            if (raw) restored = JSON.parse(raw);
+          } catch {
+            restored = null;
+          }
+          if (
+            restored &&
+            restored.roundId === state.roundId &&
+            typeof restored.completedPlayed === "number"
+          ) {
+            track = {
+              gameId: state.gameId,
+              roundId: state.roundId,
+              completedPlayed: restored.completedPlayed,
+              seenTrickId: restored.seenTrickId ?? null,
+              known: true,
+            };
+          } else {
+            const atStart =
+              handTotal + trickCards === 12 && !state.lastCompletedTrick;
+            track = {
+              gameId: state.gameId,
+              roundId: state.roundId,
+              completedPlayed: 0,
+              seenTrickId: null,
+              known: atStart,
+            };
+          }
+          deckTrackRef.current = track;
+        }
+        const completed = state.lastCompletedTrick;
+        if (completed && completed.trickId !== track.seenTrickId) {
+          track.completedPlayed += completed.cards.length;
+          track.seenTrickId = completed.trickId;
+          if (track.known) {
+            try {
+              localStorage.setItem(
+                storageKey,
+                JSON.stringify({
+                  roundId: track.roundId,
+                  completedPlayed: track.completedPlayed,
+                  seenTrickId: track.seenTrickId,
+                }),
+              );
+            } catch {
+              // localStorage может быть недоступен
+            }
+          }
+        }
+        setDeckCount(
+          track.known
+            ? Math.max(0, 24 - handTotal - trickCards - track.completedPlayed)
+            : null,
+        );
+      } else {
+        setDeckCount(null);
+      }
+
+      prevStateRef.current = state;
+      timerSyncRef.current = {
+        remaining: state.remainingSeconds ?? 0,
+        syncedAt: Date.now(),
+        roundId: state.roundId,
+      };
+      setGameState(state);
+      setNowTick(Date.now());
+    },
+    [showRoundSummary],
+  );
+
+  const openGame = useCallback(
+    (id: number, state: GameState | null) => {
+      prevStateRef.current = null;
+      pollPausedUntilRef.current = 0;
+      setGameId(id);
+      setModal(null);
+      setRoundSummary(null);
+      setSelected([]);
+      setMarriageChoice(null);
+      setGameError("");
+      setDraggingCardId(null);
+      setDragOverTable(false);
+      seenCompletedTrickRef.current = null;
+      setCompletedTrickView(null);
+      deckTrackRef.current = null;
+      setDeckCount(null);
+      if (state) applyGameState(state);
+      const isWaiting = state?.status === "waiting_for_opponent";
+      setGameMode(state && !isWaiting ? "game" : "waiting");
+      setPage(state && !isWaiting ? "game" : "waiting");
+    },
+    [applyGameState],
+  );
+
+  const pollGame = useCallback(async () => {
+    if (gameId === null) return;
+    if (Date.now() < pollPausedUntilRef.current) return;
+    try {
+      const state = await api.gameState(gameId);
+      applyGameState(state);
+
+      if (state.status === "waiting_for_opponent") {
+        setGameMode("waiting");
+        setPage("waiting");
+        return;
+      }
+
+      setGameMode("game");
+      setPage("game");
+      setSelected((current) =>
+        current.filter((cardId) =>
+          state.myCards.some((card) => card.cardId === cardId),
+        ),
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return;
+      if (err instanceof ApiError && err.status === 403) {
+        notify("Вы больше не участник этой игры");
+        setPage("lobby");
+        setGameId(null);
+        setGameState(null);
+        return;
+      }
+      if (err instanceof ApiError && err.status === 404) {
+        notify("Игра не найдена или уже закрыта");
+        setPage("lobby");
+        setGameId(null);
+        setGameState(null);
+        setRoundSummary(null);
+        return;
+      }
+      setGameError(errorText(err));
+    }
+  }, [gameId, notify, applyGameState]);
+
+  useEffect(() => {
+    pollGameRef.current = pollGame;
+  }, [pollGame]);
+
+  useEffect(() => {
+    if (gameId === null) return;
+    if (page !== "waiting" && page !== "game") return;
+    void pollGame();
+    const interval = page === "waiting" ? WAITING_POLL_MS : GAME_POLL_MS;
+    const timer = window.setInterval(() => void pollGame(), interval);
+    return () => window.clearInterval(timer);
+  }, [gameId, page, pollGame]);
+
   /* ------------------------------ лобби ------------------------------ */
 
   const loadLobby = useCallback(async () => {
@@ -206,13 +697,36 @@ function App() {
       setAvailableGames(available.filter((game) => game.playersCount < 2));
       setLobbyGames(lobby.games);
       setIncoming(invitations.invitations);
-      setOnlineCount(online.players.length);
+      // SQL-функция get_online_players исключает текущего игрока — добавляем его.
+      setOnlineCount(online.players.length + 1);
+
+      // Игрок в лобби, для которого уже создана активная игра (например,
+      // соперник принял приглашение, а комната пригласившего была закрыта) —
+      // автоматически заводим в неё, чтобы второй игрок не остался один.
+      const activeGame = lobby.games.find(
+        (game) =>
+          (game.status === "in_progress" || game.status === "round_finished") &&
+          game.playersCount >= 2,
+      );
+      if (activeGame && pageRef.current === "lobby" && !autoOpenRef.current) {
+        autoOpenRef.current = true;
+        try {
+          const state = await api.gameState(activeGame.gameId);
+          if (pageRef.current === "lobby") openGame(activeGame.gameId, state);
+        } catch {
+          // игра могла успеть завершиться — остаёмся в лобби
+        } finally {
+          window.setTimeout(() => {
+            autoOpenRef.current = false;
+          }, 1000);
+        }
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status !== 401) {
         // лобби не должно засорять экран ошибками сети при поллинге
       }
     }
-  }, []);
+  }, [openGame]);
 
   useEffect(() => {
     if (page !== "lobby") return;
@@ -221,74 +735,49 @@ function App() {
     return () => window.clearInterval(timer);
   }, [page, loadLobby]);
 
-  /* ------------------------------ игра: поллинг ------------------------------ */
-
-  const openGame = useCallback(
-    (id: number, state: GameState | null) => {
-      setGameId(id);
-      setModal(null);
-      setRoundResult(null);
-      setSelected(null);
-      setGameError("");
-      if (state) setGameState(state);
-      setGameMode(state && state.status !== "waiting_for_opponent" ? "game" : "waiting");
-      setPage(state && state.status !== "waiting_for_opponent" ? "game" : "waiting");
-    },
-    [],
-  );
-
-  const pollGame = useCallback(async () => {
-    if (gameId === null) return;
-    try {
-      const state = await api.gameState(gameId);
-      setGameState(state);
-      setGameError("");
-
-      if (state.status === "waiting_for_opponent") {
-        setGameMode("waiting");
-        setPage("waiting");
-        return;
-      }
-
-      if (state.status === "round_finished" || state.status === "game_finished") {
-        setRoundResult((previous) =>
-          previous?.roundId === state.roundId &&
-          previous?.status === state.status &&
-          state.status === "game_finished"
-            ? previous
-            : state,
-        );
-      } else {
-        setRoundResult(null);
-      }
-
-      setGameMode("game");
-      setPage("game");
-      setSelected((current) =>
-        current !== null && state.myCards.some((card) => card.cardId === current)
-          ? current
-          : null,
-      );
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return;
-      if (err instanceof ApiError && err.status === 403) {
-        notify("Вы больше не участник этой игры");
-        setPage("lobby");
-        setGameId(null);
-        return;
-      }
-      setGameError(errorText(err));
-    }
-  }, [gameId, notify]);
+  /* ------------------------------ ссылка ?game=ID ------------------------------ */
 
   useEffect(() => {
-    if (gameId === null) return;
-    if (page !== "waiting" && page !== "game") return;
-    void pollGame();
-    const interval = page === "waiting" ? WAITING_POLL_MS : GAME_POLL_MS;
-    const timer = window.setInterval(() => void pollGame(), interval);
-    return () => window.clearInterval(timer);
-  }, [gameId, page, pollGame]);
+    if (pendingGameId === null) return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("game")) return;
+    params.delete("game");
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+  }, [pendingGameId]);
+
+  useEffect(() => {
+    if (!session || pendingGameId === null || linkBusyRef.current) return;
+    const id = pendingGameId;
+    linkBusyRef.current = true;
+    void (async () => {
+      try {
+        const state = await api.gameState(id);
+        openGame(id, state);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 403) {
+          try {
+            await api.joinGame(id);
+            const state = await api.gameState(id);
+            openGame(id, state);
+          } catch (joinErr) {
+            notify(errorText(joinErr));
+          }
+        } else if (err instanceof ApiError && err.status === 404) {
+          notify("Игра не найдена или уже закрыта");
+        } else {
+          notify(errorText(err));
+        }
+      } finally {
+        linkBusyRef.current = false;
+        setPendingGameId(null);
+      }
+    })();
+  }, [session, pendingGameId, openGame, notify]);
 
   const createGame = async () => {
     if (lobbyBusy) return;
@@ -333,15 +822,100 @@ function App() {
 
   /* ------------------------------ игра: действия ------------------------------ */
 
-  const runGameAction = async (action: () => Promise<unknown>, success?: string) => {
+  const buildActionRoundSummary = (
+    prev: GameState,
+    result: ActionResponse,
+    playedCardId?: number,
+  ): RoundSummary | null => {
+    if (prev.roundId === null) return null;
+    if (result.status !== "round_finished" && result.status !== "round_tied") {
+      return null;
+    }
+    const prevOpponent =
+      prev.players.find((player) => player.playerId !== prev.myPlayerId) ?? null;
+    const prevMe =
+      prev.players.find((player) => player.playerId === prev.myPlayerId) ?? null;
+    const winnerPlayerId =
+      result.status === "round_tied" ? null : (result.winner_player_id ?? null);
+
+    let myScore = prev.myScore;
+    let opponentScore = prevOpponent?.roundScore ?? 0;
+
+    if (result.status === "round_tied") {
+      const tiedScore = result.round_score_1 ?? myScore;
+      myScore = tiedScore;
+      opponentScore = result.round_score_2 ?? tiedScore;
+    } else if (playedCardId !== undefined) {
+      const played = prev.myCards.find((card) => card.cardId === playedCardId);
+      const trick = prev.currentTrick;
+      if (played && trick && trick.cards.length > 0) {
+        const trickPoints =
+          played.points + trick.cards.reduce((sum, card) => sum + card.points, 0);
+        if (trick.isMarriage && trick.cards.length >= 2) {
+          // Отвечаю на марьяж соперника: бонус всегда получает объявивший (соперник).
+          const king = trick.cards.find((card) => card.rank === "K");
+          const marriageSuit = king?.suit ?? trick.cards[0].suit;
+          opponentScore += marriageSuit === prev.trumpSuit ? 40 : 20;
+        }
+        if (winnerPlayerId === prev.myPlayerId) myScore += trickPoints;
+        else if (winnerPlayerId !== null) opponentScore += trickPoints;
+      }
+    }
+
+    let myRoundsWon = prevMe?.roundsWon ?? 0;
+    let opponentRoundsWon = prevOpponent?.roundsWon ?? 0;
+    if (winnerPlayerId === prev.myPlayerId) myRoundsWon += 1;
+    else if (winnerPlayerId !== null && winnerPlayerId === prevOpponent?.playerId)
+      opponentRoundsWon += 1;
+
+    return {
+      roundId: prev.roundId,
+      roundNumber: prev.roundNumber ?? 1,
+      status: result.status,
+      winnerPlayerId,
+      myPlayerId: prev.myPlayerId,
+      myScore,
+      opponentScore,
+      opponentLogin: prevOpponent?.login ?? "Соперник",
+      myRoundsWon,
+      opponentRoundsWon,
+      pointsToWin: prev.pointsToWin,
+      endReason: result.status === "round_tied" ? "tie" : null,
+      shownAt: Date.now(),
+    };
+  };
+
+  const pauseAndSchedulePoll = () => {
+    const until = Date.now() + ROUND_POLL_DELAY_MS;
+    pollPausedUntilRef.current = until;
+    window.setTimeout(() => {
+      if (pollPausedUntilRef.current !== until) return;
+      pollPausedUntilRef.current = 0;
+      void pollGameRef.current?.();
+    }, ROUND_POLL_DELAY_MS + 30);
+  };
+
+  const runGameAction = async (
+    action: () => Promise<ActionResponse>,
+    success?: string,
+    summarize?: (result: ActionResponse) => RoundSummary | null,
+  ) => {
     if (actionBusy) return;
     setActionBusy(true);
     setGameError("");
     try {
-      await action();
+      const result = await action();
       if (success) notify(success);
-      setSelected(null);
-      await pollGame();
+      setSelected([]);
+      const summary = summarize ? summarize(result) : null;
+      if (summary) {
+        showRoundSummary(summary);
+        // Даём другому клиенту первым опросить состояние и получить last_round,
+        // а сами показываем итог, посчитанный по ответу действия.
+        pauseAndSchedulePoll();
+      } else {
+        await pollGame();
+      }
     } catch (err) {
       setGameError(errorText(err));
     } finally {
@@ -349,12 +923,23 @@ function App() {
     }
   };
 
-  const playCard = (cardId: number) =>
-    runGameAction(() => api.playCard(cardId), "Карта сыграна");
+  const playCard = (cardId: number) => {
+    const prev = gameStateRef.current;
+    return runGameAction(
+      () => api.playCard(cardId),
+      undefined,
+      (result) => (prev ? buildActionRoundSummary(prev, result, cardId) : null),
+    );
+  };
 
   const doSchnaps = () => {
     if (gameId === null) return;
-    void runGameAction(() => api.declareSchnapsen(gameId), "Шнапс объявлен");
+    const prev = gameStateRef.current;
+    void runGameAction(
+      () => api.declareSchnapsen(gameId),
+      "Шнапс объявлен",
+      (result) => (prev ? buildActionRoundSummary(prev, result) : null),
+    );
   };
 
   const declareMarriage = (kingCardId: number, queenCardId: number) =>
@@ -363,9 +948,19 @@ function App() {
       "Марьяж объявлен",
     );
 
-  const startNextRound = () => {
-    if (gameId === null) return;
-    void runGameAction(() => api.nextRound(gameId), "Новый раунд");
+  const resetGameView = () => {
+    setGameId(null);
+    setGameState(null);
+    setRoundSummary(null);
+    setSelected([]);
+    setMarriageChoice(null);
+    prevStateRef.current = null;
+    timerSyncRef.current = null;
+    pollPausedUntilRef.current = 0;
+    seenCompletedTrickRef.current = null;
+    setCompletedTrickView(null);
+    deckTrackRef.current = null;
+    setDeckCount(null);
   };
 
   const leaveGame = async () => {
@@ -380,23 +975,51 @@ function App() {
     } catch {
       // комната могла уже исчезнуть — главное вернуться в лобби
     }
-    setGameId(null);
-    setGameState(null);
-    setRoundResult(null);
+    resetGameView();
     setPage("lobby");
   };
 
   const rematch = async () => {
-    if (gameId === null) return;
-    try {
-      await api.leaveGame(gameId);
-    } catch {
-      // выйти из завершённой игры мог не получиться — не блокируем реванш
+    const current = gameStateRef.current;
+    const opponentLogin =
+      current?.players.find(
+        (player) => player.playerId !== current.myPlayerId,
+      )?.login ?? opponent?.login;
+    if (!opponentLogin) {
+      notify("Не удалось определить соперника для реванша");
+      return;
     }
-    setGameId(null);
-    setGameState(null);
-    setRoundResult(null);
-    await createGame();
+    const params = current
+      ? {
+          moveTimeLimit: current.moveTimeLimit,
+          pointsToWin: current.pointsToWin,
+        }
+      : undefined;
+    const finishedGameId = gameId;
+    resetGameView();
+    setPage("lobby");
+    if (finishedGameId !== null) {
+      try {
+        await api.leaveGame(finishedGameId);
+      } catch {
+        // завершённая игра уже могла быть закрыта
+      }
+    }
+    try {
+      const result = await api.sendInvitation(opponentLogin, params);
+      if (result.status === "matched" && result.gameId !== null) {
+        notify("Взаимное приглашение — реванш начался!");
+        openGame(result.gameId, null);
+      } else if (result.status === "offline") {
+        notify(`${opponentLogin} не в сети — передайте ему ссылку на игру`);
+      } else {
+        setInvitedPlayer(opponentLogin);
+        notify(`Приглашение на реванш отправлено игроку ${opponentLogin}`);
+      }
+      void loadLobby();
+    } catch (err) {
+      notify(errorText(err));
+    }
   };
 
   /* ------------------------------ приглашения ------------------------------ */
@@ -404,8 +1027,14 @@ function App() {
   const sendInvite = async () => {
     const target = invite.trim();
     if (!target) return;
+    const params = gameState
+      ? {
+          moveTimeLimit: gameState.moveTimeLimit,
+          pointsToWin: gameState.pointsToWin,
+        }
+      : undefined;
     try {
-      const result = await api.sendInvitation(target);
+      const result = await api.sendInvitation(target, params);
       setInvite("");
       if (result.status === "matched" && result.gameId !== null) {
         setModal(null);
@@ -455,16 +1084,19 @@ function App() {
     return gameState.players.find((player) => player.playerId === gameState.myPlayerId) ?? null;
   }, [gameState]);
 
-  const marriagePair = useMemo(() => {
-    if (!gameState) return null;
-    for (const king of gameState.myCards.filter((card) => card.rank === "K")) {
-      const queen = gameState.myCards.find(
-        (card) => card.rank === "Q" && card.suit === king.suit,
-      );
-      if (queen) return { king, queen };
-    }
-    return null;
-  }, [gameState]);
+  const marriagePairs = useMemo(
+    () => (gameState ? findMarriagePairs(gameState.myCards) : []),
+    [gameState],
+  );
+  const chosenMarriagePair =
+    marriagePairs.find(
+      (pair) =>
+        pair.king.cardId === marriageChoice?.kingCardId &&
+        pair.queen.cardId === marriageChoice?.queenCardId,
+    ) ?? null;
+
+  const trick = gameState?.currentTrick ?? null;
+  const marriagePending = Boolean(trick?.isMarriage && trick.cards.length >= 2);
 
   const matchFinished =
     gameState?.status === "game_finished" && gameState.winnerPlayerId !== null;
@@ -472,14 +1104,64 @@ function App() {
     matchFinished && gameState && gameState.winnerPlayerId === gameState.myPlayerId,
   );
 
-  const secondsLeft = (() => {
-    if (!gameState || gameState.status !== "in_progress") return 0;
-    const base = gameState.remainingSeconds ?? 0;
-    const startedAt = gameState.moveStartedAt ? Date.parse(gameState.moveStartedAt) : null;
-    if (!startedAt || !gameState.isMyTurn) return base;
-    const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-    return Math.max(0, base - elapsed);
-  })();
+  const timerSync = timerSyncRef.current;
+  const secondsExact =
+    gameState &&
+    gameState.status === "in_progress" &&
+    timerSync &&
+    timerSync.roundId === gameState.roundId
+      ? Math.max(
+          0,
+          timerSync.remaining - (nowTick - timerSync.syncedAt) / 1000,
+        )
+      : (gameState?.remainingSeconds ?? 0);
+  const timerUrgent = secondsExact <= 5;
+  const timerTotal = Math.max(1, gameState?.moveTimeLimit ?? 30);
+
+  const toggleCard = (cardId: number) => {
+    setSelected((current) =>
+      current.includes(cardId)
+        ? current.filter((id) => id !== cardId)
+        : [...current, cardId],
+    );
+  };
+
+  const openMarriageModal = () => {
+    const chosenKing = selected
+      .map((id) => gameState?.myCards.find((card) => card.cardId === id))
+      .find((card) => card?.rank === "K");
+    const chosenQueen = selected
+      .map((id) => gameState?.myCards.find((card) => card.cardId === id))
+      .find((card) => card?.rank === "Q");
+    if (chosenKing && chosenQueen && chosenKing.suit === chosenQueen.suit) {
+      setMarriageChoice({
+        kingCardId: chosenKing.cardId,
+        queenCardId: chosenQueen.cardId,
+      });
+    } else {
+      setMarriageChoice(null);
+    }
+    setModal("marriage");
+  };
+
+  const handleDropOnTable = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setDragOverTable(false);
+    const raw =
+      event.dataTransfer.getData("text/plain") || String(draggingCardId ?? "");
+    setDraggingCardId(null);
+    const cardId = Number(raw);
+    if (
+      !Number.isInteger(cardId) ||
+      !gameState ||
+      !gameState.isMyTurn ||
+      actionBusy
+    ) {
+      return;
+    }
+    if (!gameState.myCards.some((card) => card.cardId === cardId)) return;
+    void playCard(cardId);
+  };
 
   /* ------------------------------ экраны ------------------------------ */
 
@@ -531,9 +1213,6 @@ function App() {
                 <span>ШНАПС</span>
               </div>
             </div>
-            <span className="story-foot">
-              ДЕЙСТВУЙ С УМОМ. ПОБЕЖДАЙ СТИЛЬНО.
-            </span>
           </section>
           <section className="auth-panel">
             <div className="auth-box">
@@ -614,10 +1293,6 @@ function App() {
                   <span>→</span>
                 </button>
               </form>
-              <div className="auth-note">
-                <span>✦</span> Игровая логика и карты хранятся на сервере
-                Schnapsen 66
-              </div>
             </div>
             <div className="auth-bottom">
               Продолжая, ты соглашаешься играть честно и с удовольствием.
@@ -628,11 +1303,22 @@ function App() {
     );
 
   const sortedIncoming = incoming;
-  const openRooms = availableGames;
   const myActiveGame = lobbyGames.find(
-    (game) => game.status === "in_progress" || game.status === "round_finished",
+    (game) =>
+      (game.status === "in_progress" || game.status === "round_finished") &&
+      game.playersCount >= 2,
   );
-  const myOpenGame = lobbyGames.find((game) => game.status === "waiting_for_opponent");
+  const myOpenGame = lobbyGames.find(
+    (game) => game.status === "waiting_for_opponent" && game.playersCount === 1,
+  );
+  // В «Открытых играх» — только чужие комнаты с одним игроком.
+  // Своя открытая комната показывается отдельной строкой «ваша комната».
+  const openRooms = availableGames.filter(
+    (game) =>
+      game.playersCount < 2 &&
+      game.gameId !== myOpenGame?.gameId &&
+      !game.players.some((player) => player.login === login),
+  );
   const recentGames = lobbyGames.filter(
     (game) => game.status === "game_finished",
   );
@@ -643,7 +1329,6 @@ function App() {
         {page !== "waiting" && page !== "game" && (
           <Header
             login={login}
-            onExit={() => void logout()}
             onHome={() => setPage("lobby")}
             onProfile={() => setPage("profile")}
           />
@@ -789,7 +1474,7 @@ function App() {
                 <p>Взятку берёт старшая карта ведущей масти или козырь.</p>
                 <p>Марьяж K+Q: 20 очков, козырный — 40 и меняет козырь.</p>
                 <p>Набрал 66 после взятки — объяви «Шнапс!»</p>
-                <p>Онлайн игроков: {onlineCount ?? "…"}</p>
+                <p>Игроков онлайн: {onlineCount ?? "…"}</p>
                 {myActiveGame && (
                   <p>
                     <button
@@ -800,20 +1485,52 @@ function App() {
                     </button>
                   </p>
                 )}
-                {recentGames.length > 0 && (
-                  <p>
-                    Последняя игра: #
-                    {recentGames[0].gameId} ·{" "}
-                    {recentGames[0].myRoundsWon} / {recentGames[0].pointsToWin}{" "}
-                    {plural(
-                      recentGames[0].pointsToWin,
-                      "раунд",
-                      "раунда",
-                      "раундов",
-                    )}
-                  </p>
-                )}
               </section>
+              {recentGames.length > 0 && (
+                <section className="panel lobby-history">
+                  <h3>История игр</h3>
+                  {recentGames.slice(0, 6).map((game) => {
+                    const opponent = game.players.find(
+                      (player) => player.playerId !== game.myPlayerId,
+                    );
+                    const myWins = game.myRoundsWon;
+                    const oppWins = opponent?.roundsWon ?? 0;
+                    const tied =
+                      myWins === oppWins &&
+                      game.roundWinnerPlayerId !== game.myPlayerId &&
+                      game.roundWinnerPlayerId !== opponent?.playerId;
+                    const won =
+                      !tied &&
+                      (myWins > oppWins ||
+                        (myWins === oppWins &&
+                          game.roundWinnerPlayerId === game.myPlayerId));
+                    return (
+                      <div className="history-row" key={game.gameId}>
+                        <div className="history-main">
+                          <b>
+                            #{game.gameId} · {opponent?.login ?? "Соперник"}
+                          </b>
+                          <small>
+                            до {game.pointsToWin}{" "}
+                            {plural(game.pointsToWin, "победы", "побед", "побед")}{" "}
+                            · {game.moveTimeLimit} сек на ход
+                          </small>
+                        </div>
+                        <span className="history-score">
+                          {myWins} : {oppWins}
+                        </span>
+                        <span
+                          className={`history-result ${
+                            tied ? "tie" : won ? "win" : "loss"
+                          }`}
+                        >
+                          {tied ? "Ничья" : won ? "Победа" : "Поражение"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </section>
+              )}
             </aside>
           </main>
         )}
@@ -885,7 +1602,7 @@ function App() {
                 <span className="opponent-avatar">
                   {initials(opponent?.login ?? "??")}
                 </span>
-                <span>
+                <span className="opponent-name">
                   <b>{opponent?.login ?? "Соперник"}</b>
                   <small>
                     {gameState.status === "in_progress"
@@ -895,12 +1612,18 @@ function App() {
                       : "раунд завершён"}
                   </small>
                 </span>
+                {gameState.status === "in_progress" && !gameState.isMyTurn && (
+                  <TimerRing
+                    seconds={secondsExact}
+                    total={timerTotal}
+                    className={`opponent-timer-ring ${timerUrgent ? "urgent" : ""}`}
+                  />
+                )}
               </div>
               <div className="opponent-deck">
                 {Array.from({ length: Math.min(6, opponent?.cardsCount ?? 0) }, (_, i) => (
                   <div className="card-back" key={i}>
                     <b>66</b>
-                    <small>ШНОПС</small>
                   </div>
                 ))}
               </div>
@@ -940,24 +1663,54 @@ function App() {
                   >
                     {suitSymbol(gameState.trumpSuit ?? "spades")}
                   </div>
-                  <div className="deck-stack">
-                    <div className="deck-back">
-                      <span>{gameState.roundNumber ?? 1}</span>
+                  <div className="deck-panel">
+                    <div className="round-label">
+                      Раунд: {gameState.roundNumber ?? 1}
                     </div>
-                    <span>
-                      <b>Раунд</b>
-                      <small>из {gameState.pointsToWin}</small>
-                    </span>
+                    <div
+                      className={`deck-visual ${
+                        deckCount === 0 ? "empty" : ""
+                      }`}
+                      aria-label={
+                        deckCount === null
+                          ? "Количество карт в колоде неизвестно"
+                          : deckCount > 0
+                            ? `В колоде ${deckCount} карт`
+                            : "Колода пуста"
+                      }
+                    >
+                      {deckCount === null ? (
+                        <span className="deck-unknown">?</span>
+                      ) : deckCount > 0 ? (
+                        Array.from({ length: Math.min(deckCount, 12) }, (_, i) => (
+                          <i className="deck-mini-card" key={i} />
+                        ))
+                      ) : (
+                        <span className="deck-empty-label">Колода пуста</span>
+                      )}
+                    </div>
+                    <small className="deck-count">
+                      {deckCount === null
+                        ? "Карт в колоде: —"
+                        : deckCount > 0
+                          ? `В колоде: ${deckCount} ${plural(
+                              deckCount,
+                              "карта",
+                              "карты",
+                              "карт",
+                            )}`
+                          : "Карт в колоде не осталось"}
+                    </small>
                   </div>
                 </section>
                 <section className="panel round-score">
                   <h3>Очки в раунде</h3>
                   <div className="score-line">
-                    <span>Ты · до 66</span>
+                    <span>Ты</span>
                     <b>{gameState.myScore}</b>
                   </div>
                   <div className="score-line">
-                    <span>{opponent?.login ?? "Соперник"} · до 66</span>
+                    <span>{opponent?.login ?? "Соперник"}</span>
                     <b>{opponent?.roundScore ?? 0}</b>
                   </div>
                   <div className="score-progress">
@@ -972,7 +1725,22 @@ function App() {
                   </small>
                 </section>
               </aside>
-              <section className="felt-table">
+              <section
+                className={`felt-table ${dragOverTable ? "drop-active" : ""}`}
+                onDragOver={(e) => {
+                  if (!gameState.isMyTurn || actionBusy) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (!dragOverTable) setDragOverTable(true);
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    return;
+                  }
+                  setDragOverTable(false);
+                }}
+                onDrop={handleDropOnTable}
+              >
                 <div className="table-top">
                   <span className="turn-dot" />
                   {gameState.status === "in_progress"
@@ -982,56 +1750,95 @@ function App() {
                     : "Взятка завершена"}
                 </div>
                 <div className="opponent-hand" />
-                <div className="trick-area">
-                  <div className="trick-card">
-                    {gameState.currentTrick?.cards[0] ? (
-                      <div
-                        className={`playing-card played-card ${suitClass(
-                          gameState.currentTrick.cards[0].suit,
-                        )}`}
-                      >
-                        <b>{gameState.currentTrick.cards[0].rank}</b>
-                        <span>{suitSymbol(gameState.currentTrick.cards[0].suit)}</span>
-                        <small>
-                          {gameState.currentTrick.cards[0].rank}
-                          {suitSymbol(gameState.currentTrick.cards[0].suit)}
-                        </small>
+                {completedTrickView ? (
+                  <div
+                    className={`trick-area completed-trick ${
+                      completedTrickView.cards.length >= 3 ? "marriage-trick" : ""
+                    }`}
+                  >
+                    {completedTrickView.cards.length >= 3 ? (
+                      <div className="trick-group">
+                        {completedTrickView.cards.map((card, index) => (
+                          <PlayedCard
+                            key={`${completedTrickView.trickId}-${card.cardId}`}
+                            card={card}
+                            animationDelay={index * 90}
+                          />
+                        ))}
                       </div>
                     ) : (
-                      <div className="playing-card played-card muted-card">
-                        <span>Стол</span>
-                        <small>пусто</small>
-                      </div>
+                      <>
+                        <div className="trick-card">
+                          {completedTrickView.cards[0] && (
+                            <PlayedCard
+                              key={`${completedTrickView.trickId}-${completedTrickView.cards[0].cardId}`}
+                              card={completedTrickView.cards[0]}
+                            />
+                          )}
+                        </div>
+                        <span className="versus">VS</span>
+                        <div className="trick-card">
+                          {completedTrickView.cards[1] && (
+                            <PlayedCard
+                              key={`${completedTrickView.trickId}-${completedTrickView.cards[1].cardId}`}
+                              card={completedTrickView.cards[1]}
+                              animationDelay={90}
+                            />
+                          )}
+                        </div>
+                      </>
                     )}
+                    <div className="trick-winner-label">
+                      Взятка за {completedTrickView.winnerLogin}
+                    </div>
                   </div>
-                  <span className="versus">VS</span>
-                  <div className="trick-card">
-                    {gameState.currentTrick?.cards[1] ? (
-                      <div
-                        className={`playing-card played-card ${suitClass(
-                          gameState.currentTrick.cards[1].suit,
-                        )}`}
-                      >
-                        <b>{gameState.currentTrick.cards[1].rank}</b>
-                        <span>{suitSymbol(gameState.currentTrick.cards[1].suit)}</span>
+                ) : marriagePending && trick ? (
+                  <div className="trick-area marriage-trick">
+                    <div className="trick-group">
+                      {trick.cards.map((card) => (
+                        <PlayedCard key={card.cardId} card={card} />
+                      ))}
+                    </div>
+                    <span className="versus">VS</span>
+                    <div className="trick-card">
+                      <div className="playing-card played-card muted-card">
+                        <span>{gameState.isMyTurn ? "Ваш ответ" : "Соперник"}</span>
                         <small>
-                          {gameState.currentTrick.cards[1].rank}
-                          {suitSymbol(gameState.currentTrick.cards[1].suit)}
+                          {gameState.isMyTurn ? "побейте или ответьте" : "отвечает..."}
                         </small>
                       </div>
-                    ) : gameState.isMyTurn ? (
-                      <div className="playing-card played-card muted-card">
-                        <span>Ваш слот</span>
-                        <small>Ваш ход!</small>
-                      </div>
-                    ) : (
-                      <div className="playing-card played-card muted-card">
-                        <span>Соперник</span>
-                        <small>ждём ход</small>
-                      </div>
-                    )}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="trick-area">
+                    <div className="trick-card">
+                      {trick?.cards[0] ? (
+                        <PlayedCard key={trick.cards[0].cardId} card={trick.cards[0]} />
+                      ) : (
+                        <div className="playing-card played-card muted-card">
+                          <span>Стол</span>
+                          <small>пусто</small>
+                        </div>
+                      )}
+                    </div>
+                    <span className="versus">VS</span>
+                    <div className="trick-card">
+                      {trick?.cards[1] ? (
+                        <PlayedCard key={trick.cards[1].cardId} card={trick.cards[1]} />
+                      ) : gameState.isMyTurn ? (
+                        <div className="playing-card played-card muted-card">
+                          <span>Ваш слот</span>
+                          <small>Ваш ход!</small>
+                        </div>
+                      ) : (
+                        <div className="playing-card played-card muted-card">
+                          <span>Соперник</span>
+                          <small>ждём ход</small>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
                 <div className="table-bottom">
                   <span>
                     Козырь: {SUIT_NAME[gameState.trumpSuit ?? ""] ?? "—"} ·{" "}
@@ -1043,28 +1850,44 @@ function App() {
             <section className="hand-area">
               <div className="hand-head">
                 <div className="current-player">
-                  {gameState.isMyTurn && (
-                    <span className="turn-timer">{secondsLeft}</span>
+                  {gameState.isMyTurn && gameState.status === "in_progress" && (
+                    <TimerRing
+                      seconds={secondsExact}
+                      total={timerTotal}
+                      className={timerUrgent ? "urgent" : ""}
+                    />
                   )}
                   <span>
                     <b>{login} (вы)</b>
-                    <strong>{gameState.myScore}</strong>
-                    {gameState.isMyTurn && <small>сек осталось</small>}
                   </span>
                 </div>
               </div>
               <div className="hand-cards">
-                {gameState.myCards.map((card: Card) => (
+                {gameState.myCards.map((card: Card, index: number) => (
                   <button
-                    key={card.cardId}
+                    key={`${gameState.roundId ?? 0}-${card.cardId}`}
                     className={`playing-card hand-card ${suitClass(card.suit)} ${
-                      selected === card.cardId ? "chosen" : ""
-                    }`}
-                    onClick={() =>
-                      setSelected(selected === card.cardId ? null : card.cardId)
-                    }
+                      selected.includes(card.cardId) ? "chosen" : ""
+                    } ${draggingCardId === card.cardId ? "dragging" : ""}`}
+                    style={{ animationDelay: `${Math.min(index, 6) * 35}ms` }}
+                    onClick={() => toggleCard(card.cardId)}
                     disabled={!gameState.isMyTurn || actionBusy}
+                    draggable={gameState.isMyTurn && !actionBusy}
+                    onDragStart={(e) => {
+                      if (!gameState.isMyTurn || actionBusy) {
+                        e.preventDefault();
+                        return;
+                      }
+                      e.dataTransfer.setData("text/plain", String(card.cardId));
+                      e.dataTransfer.effectAllowed = "move";
+                      setDraggingCardId(card.cardId);
+                    }}
+                    onDragEnd={() => {
+                      setDraggingCardId(null);
+                      setDragOverTable(false);
+                    }}
                     aria-label={`${card.rank} ${suitSymbol(card.suit)}`}
+                    aria-pressed={selected.includes(card.cardId)}
                   >
                     <b>{card.rank}</b>
                     <span>{suitSymbol(card.suit)}</span>
@@ -1078,8 +1901,12 @@ function App() {
               <div className="game-actions">
                 <button
                   className="button primary"
-                  disabled={selected === null || !gameState.isMyTurn || actionBusy}
-                  onClick={() => selected !== null && void playCard(selected)}
+                  disabled={
+                    selected.length !== 1 || !gameState.isMyTurn || actionBusy
+                  }
+                  onClick={() => {
+                    if (selected.length === 1) void playCard(selected[0]);
+                  }}
                 >
                   Сыграть карту <span>→</span>
                 </button>
@@ -1092,8 +1919,19 @@ function App() {
                 </button>
                 <button
                   className="button marriage-action"
-                  disabled={!marriagePair || actionBusy}
-                  onClick={() => setModal("marriage")}
+                  disabled={
+                    marriagePairs.length === 0 ||
+                    !gameState.isMyTurn ||
+                    actionBusy ||
+                    marriagePending ||
+                    (trick !== null && trick.cards.length === 1)
+                  }
+                  onClick={openMarriageModal}
+                  title={
+                    marriagePairs.length === 0
+                      ? "Нет короля и дамы одной масти"
+                      : "Объявить марьяж"
+                  }
                 >
                   Марьяж
                 </button>
@@ -1107,7 +1945,20 @@ function App() {
                 </button>
               </div>
             </section>
-            {gameError && <div className="toast">⚠ {gameError}</div>}
+            {gameError && (
+              <div className="game-alert" role="alert">
+                <span className="game-alert-icon">⚠</span>
+                <span className="game-alert-text">{gameError}</span>
+                <button
+                  type="button"
+                  className="game-alert-close"
+                  onClick={() => setGameError("")}
+                  aria-label="Закрыть предупреждение"
+                >
+                  ×
+                </button>
+              </div>
+            )}
           </main>
         )}
         {matchFinished && gameState && (
@@ -1118,58 +1969,60 @@ function App() {
             targetPoints={gameState.pointsToWin}
             roundsPlayed={gameState.roundNumber ?? 0}
             onLobby={() => {
-              setGameId(null);
-              setGameState(null);
-              setRoundResult(null);
+              resetGameView();
               setPage("lobby");
             }}
             onRematch={() => void rematch()}
           />
         )}
-        {roundResult && roundResult.status === "round_finished" && !matchFinished && (
+        {roundSummary && !matchFinished && (
           <div className="modal-overlay">
-            <section className="modal-card">
+            <section
+              className="modal-card round-modal-card"
+              key={roundSummary.roundId}
+            >
               <span className="modal-icon gold-icon">66</span>
-              <span className="eyebrow">РАУНД ЗАВЕРШЁН</span>
+              <span className="eyebrow">РАУНД {roundSummary.roundNumber} ЗАВЕРШЁН</span>
               <h2>
-                {roundResult.roundWinnerPlayerId === roundResult.myPlayerId
-                  ? "Раунд за вами"
-                  : roundResult.roundWinnerPlayerId === null
-                    ? "Ничья в раунде"
+                {roundSummary.status === "round_tied" ||
+                roundSummary.winnerPlayerId === null
+                  ? "Ничья в раунде"
+                  : roundSummary.winnerPlayerId === roundSummary.myPlayerId
+                    ? "Раунд за вами"
                     : "Раунд за соперником"}
               </h2>
               <p className="muted">
-                {roundResult.endReason === "move_timeout"
+                {roundSummary.endReason === "move_timeout"
                   ? "Время хода истекло."
-                  : roundResult.endReason === "technical_win"
-                    ? "Соперник покинул игру."
-                    : "Очки подсчитаны, готовьтесь к следующему раунду."}
+                  : roundSummary.endReason === "tie"
+                    ? "Очки равны — раунд будет переигран."
+                    : "Очки подсчитаны, начинается новый раунд."}
               </p>
               <div className="round-result">
                 <div>
                   <span>Ты</span>
-                  <b>{roundResult.myScore}</b>
+                  <b>{roundSummary.myScore}</b>
                 </div>
                 <i>:</i>
                 <div>
-                  <span>{opponent?.login ?? "Соперник"}</span>
-                  <b>{opponent?.roundScore ?? 0}</b>
+                  <span>{roundSummary.opponentLogin}</span>
+                  <b>{roundSummary.opponentScore}</b>
                 </div>
               </div>
               <div className="modal-info success-info">
                 ✓{" "}
                 <span>
-                  Счёт матча: Вы {me?.roundsWon ?? 0} — {opponent?.roundsWon ?? 0}{" "}
-                  {opponent?.login ?? "Соперник"} из {roundResult.pointsToWin}.
+                  Счёт матча: Вы {roundSummary.myRoundsWon} —{" "}
+                  {roundSummary.opponentRoundsWon} {roundSummary.opponentLogin} из{" "}
+                  {roundSummary.pointsToWin}.
                 </span>
               </div>
-              <button
-                className="button primary wide"
-                disabled={actionBusy}
-                onClick={startNextRound}
-              >
-                Следующий раунд <span>→</span>
-              </button>
+              <div className="round-summary-progress">
+                <i />
+              </div>
+              <small className="round-summary-hint">
+                Следующий раунд начнётся автоматически…
+              </small>
             </section>
           </div>
         )}
@@ -1335,50 +2188,98 @@ function App() {
                   </form>
                 </>
               )}
-              {modal === "marriage" && marriagePair && (
+              {modal === "marriage" && gameState && (
                 <>
                   <span className="modal-icon">♛</span>
                   <span className="eyebrow">ОБЪЯВЛЕНИЕ</span>
                   <h2>Объявить марьяж?</h2>
                   <p className="muted">
-                    У тебя есть король и дама одной масти. Выбери пару для
-                    объявления.
+                    Выбери пару короля и дамы одной масти. Пара не выбирается
+                    автоматически — нажми на нужную.
                   </p>
-                  <div className="marriage-pair">
-                    <div className={`playing-card ${suitClass(marriagePair.king.suit)}`}>
-                      <b>K</b>
-                      <span>{suitSymbol(marriagePair.king.suit)}</span>
+                  {marriagePairs.length === 0 ? (
+                    <div className="modal-info">
+                      ⓘ <span>В руке нет короля и дамы одной масти.</span>
                     </div>
-                    <span>+</span>
-                    <div className={`playing-card ${suitClass(marriagePair.queen.suit)}`}>
-                      <b>Q</b>
-                      <span>{suitSymbol(marriagePair.queen.suit)}</span>
+                  ) : (
+                    <div className="marriage-options">
+                      {marriagePairs.map((pair) => {
+                        const isChosen =
+                          marriageChoice?.kingCardId === pair.king.cardId &&
+                          marriageChoice?.queenCardId === pair.queen.cardId;
+                        const isTrump = pair.king.suit === gameState.trumpSuit;
+                        return (
+                          <button
+                            key={`${pair.king.cardId}-${pair.queen.cardId}`}
+                            type="button"
+                            className={`marriage-option ${isChosen ? "chosen" : ""}`}
+                            onClick={() =>
+                              setMarriageChoice({
+                                kingCardId: pair.king.cardId,
+                                queenCardId: pair.queen.cardId,
+                              })
+                            }
+                            aria-pressed={isChosen}
+                          >
+                            <div
+                              className={`playing-card ${suitClass(pair.king.suit)}`}
+                            >
+                              <b>K</b>
+                              <span>{suitSymbol(pair.king.suit)}</span>
+                            </div>
+                            <em>+</em>
+                            <div
+                              className={`playing-card ${suitClass(pair.queen.suit)}`}
+                            >
+                              <b>Q</b>
+                              <span>{suitSymbol(pair.queen.suit)}</span>
+                            </div>
+                            <span
+                              className={`marriage-option-points ${isTrump ? "trump" : ""}`}
+                            >
+                              {SUIT_NAME[pair.king.suit] ?? ""} ·{" "}
+                              {isTrump ? "40" : "20"} очков
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
-                  </div>
+                  )}
                   <div className="modal-info">
-                    {suitSymbol(marriagePair.king.suit)}{" "}
-                    <span>
-                      {marriagePair.king.suit === gameState?.trumpSuit
-                        ? "Козырный марьяж принесёт 40 очков и сменит козырь после взятки."
-                        : "Марьяж принесёт 20 очков после завершения взятки."}
-                    </span>
+                    {chosenMarriagePair ? (
+                      <>
+                        {suitSymbol(chosenMarriagePair.king.suit)}{" "}
+                        <span>
+                          {chosenMarriagePair.king.suit === gameState.trumpSuit
+                            ? "Козырный марьяж принесёт 40 очков и сменит козырь после взятки."
+                            : "Марьяж принесёт 20 очков после завершения взятки."}
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        Нажми на пару выше, чтобы выбрать её для объявления.
+                      </span>
+                    )}
                   </div>
                   <button
                     className="button primary wide"
-                    disabled={actionBusy}
+                    disabled={!chosenMarriagePair || actionBusy}
                     onClick={() => {
+                      if (!chosenMarriagePair) return;
+                      const { king, queen } = chosenMarriagePair;
                       setModal(null);
-                      void declareMarriage(
-                        marriagePair.king.cardId,
-                        marriagePair.queen.cardId,
-                      );
+                      setMarriageChoice(null);
+                      void declareMarriage(king.cardId, queen.cardId);
                     }}
                   >
                     Объявить марьяж <span>→</span>
                   </button>
                   <button
                     className="text-action cancel-modal"
-                    onClick={() => setModal(null)}
+                    onClick={() => {
+                      setModal(null);
+                      setMarriageChoice(null);
+                    }}
                   >
                     Не сейчас
                   </button>

@@ -13,7 +13,7 @@ export function Brand({ compact = false, onClick }: BrandProps) {
     >
       <span className="brand-mark">66</span>
       <span className="brand-name">
-        ШНОПС<span>66</span>
+        ШНАПС<span>66</span>
       </span>
     </button>
   );

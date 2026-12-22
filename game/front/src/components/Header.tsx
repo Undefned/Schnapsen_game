@@ -2,14 +2,13 @@ import { Brand } from "./Brand";
 
 type HeaderProps = {
   login: string;
-  onExit: () => void;
   onHome: () => void;
   onProfile: () => void;
 };
 
 const initials = (login: string) => (login || "??").slice(0, 2).toUpperCase();
 
-export function Header({ login, onExit, onHome, onProfile }: HeaderProps) {
+export function Header({ login, onHome, onProfile }: HeaderProps) {
   return (
     <header className="topbar">
       <Brand compact onClick={onHome} />
@@ -25,15 +24,6 @@ export function Header({ login, onExit, onHome, onProfile }: HeaderProps) {
             <b>{login}</b>
             <small>онлайн</small>
           </span>
-        </button>
-        <button
-          className="icon-button"
-          type="button"
-          aria-label="Выйти из аккаунта"
-          title="Выйти из аккаунта"
-          onClick={onExit}
-        >
-          →
         </button>
       </div>
     </header>
