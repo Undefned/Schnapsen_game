@@ -140,11 +140,17 @@ BEGIN
                     'login', player.login,
                     'player_id', player.id,
                     'seat_number', player.seat_number,
-                    'rounds_won', (SELECT count(*)
-                                   FROM Round_winner winner
-                                   JOIN Rounds won_round ON won_round.id = winner.round_id
-                                   WHERE won_round.game_id = game.id
-                                     AND winner.player_id = player.id)
+                    'rounds_won', CASE
+                        WHEN EXISTS (
+                            SELECT 1 FROM Game_winner gw
+                            WHERE gw.game_id = game.id AND gw.player_id = player.id
+                        ) THEN game.points_to_win
+                        ELSE (SELECT count(*)
+                              FROM Round_winner winner
+                              JOIN Rounds won_round ON won_round.id = winner.round_id
+                              WHERE won_round.game_id = game.id
+                                AND winner.player_id = player.id)
+                    END
                 ) ORDER BY player.seat_number)
                 FROM Players player
                 WHERE player.game_id = game.id
@@ -156,11 +162,17 @@ BEGIN
             (round_result ->> 'round_winner_player_id')::INT AS round_winner_player_id,
             (round_result ->> 'game_points')::INT AS game_points,
             my_player.id AS my_player_id,
-            (SELECT count(*)
-             FROM Round_winner winner
-             JOIN Rounds won_round ON won_round.id = winner.round_id
-             WHERE won_round.game_id = game.id
-               AND winner.player_id = my_player.id) AS my_rounds_won
+            CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM Game_winner gw
+                    WHERE gw.game_id = game.id AND gw.player_id = my_player.id
+                ) THEN game.points_to_win
+                ELSE (SELECT count(*)
+                      FROM Round_winner winner
+                      JOIN Rounds won_round ON won_round.id = winner.round_id
+                      WHERE won_round.game_id = game.id
+                        AND winner.player_id = my_player.id)
+            END AS my_rounds_won
         FROM Players my_player
         JOIN Games game ON game.id = my_player.game_id
         LEFT JOIN LATERAL (

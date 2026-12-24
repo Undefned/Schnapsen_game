@@ -101,9 +101,15 @@ BEGIN
         'seat_number', pl.seat_number,
         'round_score', pl.round_score,
         'cards_count', (SELECT count(*) FROM Cards_in_hand h WHERE h.player_id = pl.id),
-        'rounds_won', (SELECT count(*) FROM Round_winner rw
-                       JOIN Rounds rr ON rr.id = rw.round_id
-                       WHERE rr.game_id = p_game_id AND rw.player_id = pl.id)
+        'rounds_won', CASE
+            WHEN EXISTS (
+                SELECT 1 FROM Game_winner gw
+                WHERE gw.game_id = p_game_id AND gw.player_id = pl.id
+            ) THEN (SELECT points_to_win FROM Games WHERE id = p_game_id)
+            ELSE (SELECT count(*) FROM Round_winner rw
+                  JOIN Rounds rr ON rr.id = rw.round_id
+                  WHERE rr.game_id = p_game_id AND rw.player_id = pl.id)
+        END
     ) ORDER BY pl.seat_number), '[]'::jsonb)
     INTO v_players_state
     FROM Players pl WHERE pl.game_id = p_game_id;
@@ -298,11 +304,17 @@ BEGIN
             'seat_number', player.seat_number,
             'round_score', player.round_score,
             'cards_count', (SELECT count(*) FROM Cards_in_hand hand WHERE hand.player_id = player.id),
-            'rounds_won', (SELECT count(*)
-                           FROM Round_winner winner
-                           JOIN Rounds round_data ON round_data.id = winner.round_id
-                           WHERE round_data.game_id = p_game_id
-                             AND winner.player_id = player.id)
+            'rounds_won', CASE
+                WHEN EXISTS (
+                    SELECT 1 FROM Game_winner gw
+                    WHERE gw.game_id = p_game_id AND gw.player_id = player.id
+                ) THEN (SELECT points_to_win FROM Games WHERE id = p_game_id)
+                ELSE (SELECT count(*)
+                      FROM Round_winner winner
+                      JOIN Rounds round_data ON round_data.id = winner.round_id
+                      WHERE round_data.game_id = p_game_id
+                        AND winner.player_id = player.id)
+            END
         ) ORDER BY player.seat_number), '[]'::jsonb)
         INTO v_players_state
         FROM Players player

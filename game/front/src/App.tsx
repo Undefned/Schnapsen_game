@@ -1129,6 +1129,15 @@ function App() {
     return gameState.players.find((player) => player.playerId === gameState.myPlayerId) ?? null;
   }, [gameState]);
 
+  const sortedHandCards = useMemo(() => {
+    const cards = gameState?.myCards ?? [];
+    const trumpSuit = gameState?.trumpSuit;
+    if (!trumpSuit) return cards;
+    return [...cards].sort(
+      (a, b) => Number(a.suit === trumpSuit) - Number(b.suit === trumpSuit),
+    );
+  }, [gameState?.myCards, gameState?.trumpSuit]);
+
   const marriagePairs = useMemo(
     () => (gameState ? findMarriagePairs(gameState.myCards) : []),
     [gameState],
@@ -1940,7 +1949,7 @@ function App() {
               </div>
               <div className="hand-center">
               <div className="hand-cards">
-                {gameState.myCards.map((card: Card, index: number) => (
+                {sortedHandCards.map((card: Card, index: number) => (
                   <button
                     key={`${gameState.roundId ?? 0}-${card.cardId}`}
                     className={`playing-card hand-card ${suitClass(card.suit)} ${
