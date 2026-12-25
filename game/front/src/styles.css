@@ -613,3 +613,4 @@
 .game-page .game-side-right::-webkit-scrollbar{width:6px}
 .game-page .game-side-right::-webkit-scrollbar-track{background:transparent}
 .game-page .game-side-right::-webkit-scrollbar-thumb{background:#3a4a3d;border-radius:8px}
+.target-points-control .target-points-input{width:64px;height:40px;min-height:0;padding:0 6px;text-align:center;font-size:17px;font-weight:800;border-color:#424242;background:#191919;color:#f2f2f2}

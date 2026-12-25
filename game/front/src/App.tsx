@@ -2165,6 +2165,8 @@ function App() {
                     >
                       +
                     </button>
+                    {/* Выбор готовых пресетов времени скрыт; поле ввода и +/− оставлены. */}
+                    {/*
                     <div className="duration-presets">
                       {[15, 30, 60].map((n) => (
                         <button
@@ -2176,6 +2178,7 @@ function App() {
                         </button>
                       ))}
                     </div>
+                    */}
                   </div>
                   <label className="field-label">
                     Очков до победы (поинты)
@@ -2190,7 +2193,13 @@ function App() {
                     >
                       −
                     </button>
-                    <output>{targetPoints}</output>
+                    <input
+                      className="text-input target-points-input"
+                      type="number"
+                      value={targetPoints}
+                      aria-label="Очки до победы"
+                      onChange={(e) => setTargetPoints(Number(e.target.value))}
+                    />
                     <button
                       className="stepper-button"
                       aria-label="Увеличить очки до победы"
@@ -2200,6 +2209,8 @@ function App() {
                     >
                       +
                     </button>
+                    {/* Выбор готовых пресетов очков скрыт; ручной ввод и +/− оставлены. */}
+                    {/*
                     <div className="target-presets">
                       {[3, 5, 7].map((n) => (
                         <button
@@ -2211,6 +2222,7 @@ function App() {
                         </button>
                       ))}
                     </div>
+                    */}
                   </div>
                   <div className="modal-info">
                     ⓘ{" "}
