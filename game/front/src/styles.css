@@ -614,3 +614,19 @@
 .game-page .game-side-right::-webkit-scrollbar-track{background:transparent}
 .game-page .game-side-right::-webkit-scrollbar-thumb{background:#3a4a3d;border-radius:8px}
 .target-points-control .target-points-input{width:64px;height:40px;min-height:0;padding:0 6px;text-align:center;font-size:17px;font-weight:800;border-color:#424242;background:#191919;color:#f2f2f2}
+
+/* ==== Create modal: two params in one row, schnaps highlight ==== */
+.modal-card:has(.create-params-row){width:min(100%,480px)}
+.create-params-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.create-param{min-width:0}
+.create-params-row .field-label{margin:12px 0 7px;white-space:nowrap;font-size:10px}
+.create-params-row .duration-choice{grid-template-columns:32px minmax(0,1fr) 32px;gap:6px}
+.create-params-row .target-points-control{gap:6px}
+.create-params-row .target-points-input{flex:1;width:auto;min-width:0}
+@media(max-width:520px){
+  .create-params-row{grid-template-columns:1fr}
+  .create-params-row .field-label{white-space:normal}
+}
+.game-page .hand-area .game-actions .schnaps-button.can-declare{background:#efa51b!important;color:#141414!important;border-color:#efa51b!important;box-shadow:0 0 0 2px #efa51b66,0 0 16px #efa51b55!important}
+.game-page .hand-area .game-actions .schnaps-button:disabled{opacity:.35!important;box-shadow:none!important}
+.game-page .round-score .match-target{display:block;margin-top:5px;color:#d8b26a}

@@ -26,6 +26,34 @@ import {
 import { clearSession, loadSession, saveSession, type Session } from "./session";
 import exitIcon from "../assets/exit.svg";
 
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fallback ниже
+  }
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    const copied = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return copied;
+  } catch {
+    return false;
+  }
+}
+
 type Page = "auth" | "lobby" | "waiting" | "game" | "profile";
 type Modal = "create" | "invite" | "marriage" | "round" | "toast" | null;
 type Suit = "♠" | "♥" | "♦" | "♣";
@@ -1151,6 +1179,16 @@ function App() {
 
   const trick = gameState?.currentTrick ?? null;
   const marriagePending = Boolean(trick?.isMarriage && trick.cards.length >= 2);
+  const canDeclareSchnaps = Boolean(
+    gameState &&
+      gameState.status === "in_progress" &&
+      gameState.isMyTurn &&
+      gameState.myScore >= 66 &&
+      !gameState.currentTrick &&
+      gameState.lastCompletedTrick !== null &&
+      gameState.lastCompletedTrick.cards.length >= 2 &&
+      gameState.lastCompletedTrick.winnerPlayerId === gameState.myPlayerId,
+  );
 
   const matchFinished =
     gameState?.status === "game_finished" && gameState.winnerPlayerId !== null;
@@ -1605,10 +1643,14 @@ function App() {
                 </code>
                 <button
                   onClick={() => {
-                    void navigator.clipboard?.writeText(
-                      `${window.location.origin}/?game=${gameId ?? ""}`,
-                    );
-                    notify("Ссылка скопирована");
+                    const link = `${window.location.origin}/?game=${gameId ?? ""}`;
+                    void copyTextToClipboard(link).then((copied) => {
+                      notify(
+                        copied
+                          ? "Ссылка скопирована"
+                          : "Не удалось скопировать ссылку",
+                      );
+                    });
                   }}
                 >
                   Копировать
@@ -1701,11 +1743,7 @@ function App() {
                         deckCount === 0 ? "empty" : ""
                       }`}
                       aria-label={
-                        deckCount === null
-                          ? "Количество карт в колоде неизвестно"
-                          : deckCount > 0
-                            ? `В колоде ${deckCount} карт`
-                            : "Колода пуста"
+                        deckCount === 0 ? "Колода пуста" : "Колода"
                       }
                     >
                       {deckCount === null ? (
@@ -1718,18 +1756,6 @@ function App() {
                         <span className="deck-empty-label">Колода пуста</span>
                       )}
                     </div>
-                    <small className="deck-count">
-                      {deckCount === null
-                        ? "Карт в колоде: —"
-                        : deckCount > 0
-                          ? `В колоде: ${deckCount} ${plural(
-                              deckCount,
-                              "карта",
-                              "карты",
-                              "карт",
-                            )}`
-                          : "Карт в колоде не осталось"}
-                    </small>
                   </div>
                 </section>
                 <section className="panel round-score">
@@ -1751,6 +1777,10 @@ function App() {
                   </div>
                   <small>
                     До Шнапса тебе {Math.max(0, 66 - gameState.myScore)} очков
+                  </small>
+                  <small className="match-target">
+                    Игра до {gameState.pointsToWin}{" "}
+                    {plural(gameState.pointsToWin, "победы", "побед", "побед")}
                   </small>
                 </section>
               </aside>
@@ -1868,12 +1898,6 @@ function App() {
                     </div>
                   </div>
                 )}
-                <div className="table-bottom">
-                  <span>
-                    Козырь: {SUIT_NAME[gameState.trumpSuit ?? ""] ?? "—"} ·{" "}
-                    {gameState.status === "in_progress" ? "Раунд идёт" : "Раунд завершён"}
-                  </span>
-                </div>
               </section>
               <aside className="game-side game-side-right">
                 <section className="panel game-hints">
@@ -1997,8 +2021,10 @@ function App() {
                   Сыграть карту <span>→</span>
                 </button>
                 <button
-                  className="button schnaps-button"
-                  disabled={actionBusy}
+                  className={`button schnaps-button ${
+                    canDeclareSchnaps ? "can-declare" : ""
+                  }`}
+                  disabled={actionBusy || !canDeclareSchnaps}
                   onClick={doSchnaps}
                 >
                   Объявить «Шнапс»
@@ -2135,94 +2161,100 @@ function App() {
               {modal === "create" && (
                 <>
                   <h2>Создать игру</h2>
-                  <label className="field-label">
-                    Лимит времени на ход (сек)
-                  </label>
-                  <div className="duration-choice">
-                    <button
-                      className="stepper-button"
-                      aria-label="Уменьшить лимит"
-                      onClick={() =>
-                        setDuration((value) => Math.max(5, value - 5))
-                      }
-                    >
-                      −
-                    </button>
-                    <input
-                      className="text-input"
-                      type="number"
-                      min={5}
-                      max={120}
-                      value={duration}
-                      onChange={(e) => setDuration(Number(e.target.value))}
-                    />
-                    <button
-                      className="stepper-button"
-                      aria-label="Увеличить лимит"
-                      onClick={() =>
-                        setDuration((value) => Math.min(120, value + 5))
-                      }
-                    >
-                      +
-                    </button>
-                    {/* Выбор готовых пресетов времени скрыт; поле ввода и +/− оставлены. */}
-                    {/*
-                    <div className="duration-presets">
-                      {[15, 30, 60].map((n) => (
+                  <div className="create-params-row">
+                    <div className="create-param">
+                      <label className="field-label">
+                        Лимит времени на ход (сек)
+                      </label>
+                      <div className="duration-choice">
                         <button
-                          key={n}
-                          className={duration === n ? "selected" : ""}
-                          onClick={() => setDuration(n)}
+                          className="stepper-button"
+                          aria-label="Уменьшить лимит"
+                          onClick={() =>
+                            setDuration((value) => Math.max(5, value - 5))
+                          }
                         >
-                          {n}
+                          −
                         </button>
-                      ))}
-                    </div>
-                    */}
-                  </div>
-                  <label className="field-label">
-                    Очков до победы (поинты)
-                  </label>
-                  <div className="target-points-control">
-                    <button
-                      className="stepper-button"
-                      aria-label="Уменьшить очки до победы"
-                      onClick={() =>
-                        setTargetPoints((value) => Math.max(1, value - 1))
-                      }
-                    >
-                      −
-                    </button>
-                    <input
-                      className="text-input target-points-input"
-                      type="number"
-                      value={targetPoints}
-                      aria-label="Очки до победы"
-                      onChange={(e) => setTargetPoints(Number(e.target.value))}
-                    />
-                    <button
-                      className="stepper-button"
-                      aria-label="Увеличить очки до победы"
-                      onClick={() =>
-                        setTargetPoints((value) => Math.min(7, value + 1))
-                      }
-                    >
-                      +
-                    </button>
-                    {/* Выбор готовых пресетов очков скрыт; ручной ввод и +/− оставлены. */}
-                    {/*
-                    <div className="target-presets">
-                      {[3, 5, 7].map((n) => (
+                        <input
+                          className="text-input"
+                          type="number"
+                          min={5}
+                          max={120}
+                          value={duration}
+                          onChange={(e) => setDuration(Number(e.target.value))}
+                        />
                         <button
-                          key={n}
-                          className={targetPoints === n ? "selected" : ""}
-                          onClick={() => setTargetPoints(n)}
+                          className="stepper-button"
+                          aria-label="Увеличить лимит"
+                          onClick={() =>
+                            setDuration((value) => Math.min(120, value + 5))
+                          }
                         >
-                          {n}
+                          +
                         </button>
-                      ))}
+                        {/* Выбор готовых пресетов времени скрыт; поле ввода и +/− оставлены. */}
+                        {/*
+                        <div className="duration-presets">
+                          {[15, 30, 60].map((n) => (
+                            <button
+                              key={n}
+                              className={duration === n ? "selected" : ""}
+                              onClick={() => setDuration(n)}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </div>
+                        */}
+                      </div>
                     </div>
-                    */}
+                    <div className="create-param">
+                      <label className="field-label">
+                        Очков до победы (поинты)
+                      </label>
+                      <div className="target-points-control">
+                        <button
+                          className="stepper-button"
+                          aria-label="Уменьшить очки до победы"
+                          onClick={() =>
+                            setTargetPoints((value) => Math.max(1, value - 1))
+                          }
+                        >
+                          −
+                        </button>
+                        <input
+                          className="text-input target-points-input"
+                          type="number"
+                          value={targetPoints}
+                          aria-label="Очки до победы"
+                          onChange={(e) => setTargetPoints(Number(e.target.value))}
+                        />
+                        <button
+                          className="stepper-button"
+                          aria-label="Увеличить очки до победы"
+                          onClick={() =>
+                            setTargetPoints((value) => Math.min(7, value + 1))
+                          }
+                        >
+                          +
+                        </button>
+                        {/* Выбор готовых пресетов очков скрыт; ручной ввод и +/− оставлены. */}
+                        {/*
+                        <div className="target-presets">
+                          {[3, 5, 7].map((n) => (
+                            <button
+                              key={n}
+                              className={targetPoints === n ? "selected" : ""}
+                              onClick={() => setTargetPoints(n)}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </div>
+                        */}
+                      </div>
+                    </div>
                   </div>
                   <div className="modal-info">
                     ⓘ{" "}
