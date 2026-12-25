@@ -195,7 +195,9 @@ const statusText = (status: string) =>
 
 const errorText = (error: unknown) =>
   error instanceof ApiError
-    ? error.message
+    ? error.message.includes("Шнапс объявляет только победитель последней взятки")
+      ? ""
+      : error.message
     : "Не удалось связаться с сервером. Проверьте, что бекенд запущен.";
 
 const LOBBY_POLL_MS = 2000;
@@ -1183,7 +1185,6 @@ function App() {
     gameState &&
       gameState.status === "in_progress" &&
       gameState.isMyTurn &&
-      gameState.myScore >= 66 &&
       !gameState.currentTrick &&
       gameState.lastCompletedTrick !== null &&
       gameState.lastCompletedTrick.cards.length >= 2 &&
