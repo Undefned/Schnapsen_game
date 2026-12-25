@@ -19,6 +19,7 @@ DECLARE
     v_points_to_win INT;
     v_timeout_result JSONB;
     v_round_result JSONB;
+    v_can_declare BOOLEAN := FALSE;
 BEGIN
     PERFORM 1
     FROM Games
@@ -113,12 +114,8 @@ BEGIN
     FROM Tricks
     WHERE id = v_trick_id;
 
-    IF v_last_trick_winner_id <> v_player_id THEN
-        RETURN jsonb_build_object(
-            'error', 409,
-            'message', 'Шнапс объявляет только победитель последней взятки'
-        );
-    END IF;
+    v_can_declare := v_last_trick_winner_id = v_player_id
+        AND v_player_score >= 66;
 
     IF EXISTS (
         SELECT 1
@@ -138,7 +135,7 @@ BEGIN
     INSERT INTO Round_winner (round_id, player_id)
     VALUES (
         v_round_id,
-        CASE WHEN v_player_score >= 66 THEN v_player_id ELSE v_opponent_id END
+        CASE WHEN v_can_declare THEN v_player_id ELSE v_opponent_id END
     )
     ON CONFLICT (round_id) DO NOTHING;
 
@@ -148,7 +145,7 @@ BEGIN
     JOIN Rounds round_data ON round_data.id = winner.round_id
     WHERE round_data.game_id = p_game_id
       AND winner.player_id = CASE
-          WHEN v_player_score >= 66 THEN v_player_id
+          WHEN v_can_declare THEN v_player_id
           ELSE v_opponent_id
       END;
 
@@ -157,7 +154,7 @@ BEGIN
     FROM Games
     WHERE id = p_game_id;
 
-    IF v_player_score >= 66 THEN
+    IF v_can_declare THEN
         IF v_game_points >= v_points_to_win THEN
             RETURN jsonb_build_object(
                 'status', 'game_finished',
